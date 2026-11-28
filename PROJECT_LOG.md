@@ -30170,3 +30170,16 @@ Aurora's "network error: error sending request" was not the server: the owner's 
 viewer by using `http://<grid host>:8002/` (or `https://<grid host>/`). Documented in HARDENING.md "Encrypted (HTTPS)
 logins" (why it matters: the login's MD5 hash is replayable over http; how to offer https; what to advertise; this
 mistake) and SETUP.md.
+## Donor fetch 2026-11-29
+opensim-master merged to 9cb2428ac1 (a36827af54): upstream merged our #75, #83 and #84 (and #80 earlier), each followed
+by an UbitUmarov "cosmetics" commit; upstream's form taken in every conflict. Kaleaon's BulletSim #72 too. Ubit on #85:
+"formally correct ... it should be there". Still open upstream: #76, #77, #79, #82, #85.
+Tranquillity develop b1c3ce46f8 merged #503-#516, #537, #538, #544-#557. Every PR we had ported (#504-#509, #514, #516,
+#537, #544) landed line for line as we took it (compared from the old develop tip, since our PR refs are now ancestors).
+Gloebit refreshed wholesale to df04e821c5 (2231749d2b): database errors no longer crash the region (#108), DLL version
+labels (#109), GLBCallbackBaseURI everywhere and a DLL/OpenSim mismatch warning (#110); no migrations.
+Jolt (2003f5bb9c): #545 automatic body, pair and contact limits from the region's capacity, and #555 leaner cached meshes.
+Held: #548 and #551 need JoltPhysicsSharp 2.26.0 / joltc 1.3.0 (we run 2.23.0; a package download, owner to OK).
+Waiting: open #556 (arriving object crossing). Not applicable: #546, #538, #503, #552, #557; #510-#513 as before.
+The viewer donor repos belong to Confluence-Viewer: asked in HANDOFFS (its session was not running).
+The porter scripts now live in S:\ClaudeBackup\tools\tqport (the scratchpad copy was lost to a reboot).
