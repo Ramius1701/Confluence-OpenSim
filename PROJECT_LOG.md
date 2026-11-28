@@ -30183,3 +30183,12 @@ Held: #548 and #551 need JoltPhysicsSharp 2.26.0 / joltc 1.3.0 (we run 2.23.0; a
 Waiting: open #556 (arriving object crossing). Not applicable: #546, #538, #503, #552, #557; #510-#513 as before.
 The viewer donor repos belong to Confluence-Viewer: asked in HANDOFFS (its session was not running).
 The porter scripts now live in S:\ClaudeBackup\tools\tqport (the scratchpad copy was lost to a reboot).
+## Deploy 2026-11-29
+Live = 20c1bc8578 (opensim-master 9cb2428ac1 merge, Gloebit df04e821c5, Jolt #545/#555, plus the WebUI look, logo
+support and SecureLogin deployed earlier and waiting for a restart). Deploy script: 3399 files, 4 "md5 mismatch"
+reports in three region bins that were transient (the files matched minutes later; antivirus or a late write still
+held them when the script read them back); a full recheck found 301/301 in all 16 folders. Robust restarted
+(09:4x, no warnings or errors): get_grid_info now carries SecureLogin, the Get a Viewer page shows the encrypted
+address, /static/site-logo serves the grid's logo (WebBranding\logo.svg). The owner's rolling restart of the six
+running regions finished 09:52-10:00; only the known missing-asset and script errors (UFPGC 21, Welcome Center 2),
+Gloebit loaded cleanly (no DLL/OpenSim mismatch warning).
