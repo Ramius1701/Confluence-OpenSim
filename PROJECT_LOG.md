@@ -28852,7 +28852,7 @@ Full Phlox suite 5,879 passed, 2 skipped, 0 failed; Release build 0/0.
 
 ## Weather rethink, stage 2: rain and snow fall around the avatars and reach the ground (2026-10-19)
 
-Reported in-world on UFPGC (1024 m), stage 1 deployed: a blizzard's sky came through but the snow did not reach the
+Reported in-world on Region D (1024 m), stage 1 deployed: a blizzard's sky came through but the snow did not reach the
 ground; the owner had to fly up to the emitters to see it. Measured from the code: the 253 emitters sat ~80 m above
 the terrain (`EmitterHeight` in the addon ini), each burst its flakes over a sphere ~33 m in radius, so flakes started
 47-113 m up; a blizzard flake lived 9.2 s and fell ~85 m, so the upper half died in mid-air; every flake faded to 14%
@@ -28919,7 +28919,7 @@ Deployed 20ef000870 (weather 0.6.0, the forwarding fix) to all region bins, md5-
 restarted after Robust (DLLs match, errors at the baseline, no exceptions); through the public site a request from
 this machine now gets 200 (was the old build's 502) and forged X-Forwarded-For / Forwarded headers log nothing.
 
-In-world on UFPGC the snow still "did not reach the ground". A screenshot showed why: the flakes were there but dark
+In-world on Region D the snow still "did not reach the ground". A screenshot showed why: the flakes were there but dark
 grey specks, visible only against the sky - over buildings, water and terrain they vanished, so the lowest ones seen
 were at the horizon. The particles' wire form was checked (lifetime, cone angles, speed and acceleration arrive as
 sent through libomv's packing). 0.6.0 had dropped the emissive flag (lit by the darkened weather sky they turn grey)
@@ -29835,7 +29835,7 @@ flashes and thunder.
 Pushed e7fbc8a04f..18b06d51ab. The grid was down (it did not come back after the host's unclean shutdown at 12:25
 and the reboot at 14:25), so the deploy went out with nothing running: a fresh Release build, 212 binaries
 differing (non-deterministic rebuild output plus the weather DLL), copied by pattern with the move-aside script
-(old files in Backups/dll-20261117-deploy), 3393 files. Verify: 301/301 in the grid root and 14 regions; Sol_Sector
+(old files in Backups/dll-20261117-deploy), 3393 files. Verify: 301/301 in the grid root and 14 regions; Region J
 first read 300/301 (OpenSim.Data.PGSQL.dll, a read during a slow write), identical on a second check. The copy ran
 much slower than on 2026-11-08. OpenSimWeather.Module.dll 0.7.0 is in every folder. Waiting on the owner: start the
 grid, then TESTING 8.11 in Aurora on Sandbox.
@@ -29972,7 +29972,7 @@ At the owner's decision, after Aurora Viewer removed region weather (Aurora #428
 Aurora codes 0.7.0 marked into the weather skies are removed (`d740052233`): AuroraWeather, `[Weather] AuroraWeather`,
 the Aurora* sky keys, their 11 test cases and docs (TESTING 8.11 dropped). The northern-lights effect (AuroraEnabled)
 is unrelated and kept. Full Phlox suite 6896 passed, 0 failed, 2 skipped. Deployed with the grid down: 212 binaries per
-folder, 3392 files, 301/301 in all 16 folders (SVC's OpenSim.Server.Handlers.dll first read as a mismatch during the
+folder, 3392 files, 301/301 in all 16 folders (Region O's OpenSim.Server.Handlers.dll first read as a mismatch during the
 slow write, identical on recheck). The move-aside script named its backup folder by date only, so this second deploy
 of the day overwrote `Backups/dll-20261122-deploy` with the 60eb4a411f build; the script now names it by date and
 time (`dll-yyyyMMdd-HHmm-deploy`). The pre-today build remains in the 11-17 backup.
@@ -30190,5 +30190,5 @@ reports in three region bins that were transient (the files matched minutes late
 held them when the script read them back); a full recheck found 301/301 in all 16 folders. Robust restarted
 (09:4x, no warnings or errors): get_grid_info now carries SecureLogin, the Get a Viewer page shows the encrypted
 address, /static/site-logo serves the grid's logo (WebBranding\logo.svg). The owner's rolling restart of the six
-running regions finished 09:52-10:00; only the known missing-asset and script errors (UFPGC 21, Welcome Center 2),
+running regions finished 09:52-10:00; only the known missing-asset and script errors (Region D 21, Region B 2),
 Gloebit loaded cleanly (no DLL/OpenSim mismatch warning).
