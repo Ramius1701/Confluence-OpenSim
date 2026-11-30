@@ -30192,3 +30192,13 @@ held them when the script read them back); a full recheck found 301/301 in all 1
 address, /static/site-logo serves the grid's logo (WebBranding\logo.svg). The owner's rolling restart of the six
 running regions finished 09:52-10:00; only the known missing-asset and script errors (Region D 21, Region B 2),
 Gloebit loaded cleanly (no DLL/OpenSim mismatch warning).
+## Donor fetch and deploy 2026-11-30
+opensim-master merged to 0dc81fda1b (dd50df696a): CreateTaskInventoryItem cap (AyaneStorm asks for it; gated by
+CanCreateObjectInventory, a new item the requester creates; upstream: "may need more testing", AssetID a placeholder)
+and #88 (PGSQL folderID). Tranquillity merged #517-#543: all as we ported them. Ported #560 (event queue answers the
+waiting poll at once) and #561 (child-circuit UseCircuitCode ACKed at once), d5c48764e8. Not taken: #558 on 2.23 (see the
+Jolt upgrade below), #559. Asked Voice about opensim #86 (WebRTC group/P2P calls); waiting on #87 (ubODE woken NPC).
+Pushed 89abbd4ade (a log line naming regions had gone out in d5c48764e8's push; aliased, and the push check now gates
+the push). Deployed: 3394 files, 0 problems; Robust restarted (clean); the owner's rolling restart covered all 15 regions,
+14:35-14:47, only the known missing-asset errors (Region C mesh, Region F and D scripts, bot scripts, Region B).
+New tracked sources: jrouwe/JoltPhysics (5.7.0, 2026-11-14), joltc and JoltPhysicsSharp (2.24.0 = Jolt 5.7.0).
