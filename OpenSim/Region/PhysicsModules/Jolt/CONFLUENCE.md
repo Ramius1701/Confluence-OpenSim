@@ -36,10 +36,14 @@ Confluence-only files:
 
 Edits inside their files, each marked `[Confluence: ...]`:
 - `Jolt.Backend/JoltPhysicsBackend.cs`:
-  - JoltPhysicsSharp 2.23.0 API: impulses as a float span; character contacts as one `CharacterContact`, whose
+  - JoltPhysicsSharp 2.26.0 API (2.23.0 until 2026-11-30): `EstimateCollisionResponse` takes the callback's own
+    `ContactSettings` and returns its result (impulses as a float span); no `PhysicsSettings.DeterministicSimulation`;
+    shape queries take their transform as given (2.25 dropped the Matrix4x4/Mat4 transpose, so the `Matrix4x4.Transpose`
+    calls are gone, as in Tranquillity #551); character contacts as one `CharacterContact`, whose
     `ContactNormal` is **negated** (Jolt 5.5+ passes it pointing towards the character; 5.4 passed it away);
     `PushCharacterCharacterContact` takes a nullable character.
-  - Teardown: after the system's native destroy, the three layer-filter wrappers are disowned (`Disown`) before
+  - Teardown (2.22/2.23 only, gone with 2.26): after the system's native destroy, the three layer-filter wrappers were
+    disowned (`Disown`) before
     `Dispose`. On 2.22+ they own their handles and the system destroy already deleted them (heap corruption otherwise).
   - No stick-to-floor for a flying avatar (`stick = !hovering && !rec.Flying && gz < 0f`).
   - Build warnings (2026-10-13): `BodyLockRead/Write.Body!` where the lock `Succeeded` (2.23 annotates `Body` nullable),
@@ -50,10 +54,12 @@ Edits inside their files, each marked `[Confluence: ...]`:
 - `Jolt.Vehicles/VehicleController.cs`: `Vector3`/`Quaternion.Normalize(in x)` (Confluence's libomv takes them as
   `ref readonly`; a build warning otherwise).
 
-Confluence runs JoltPhysicsSharp **2.23.0** with JoltPhysics.Native **1.1.0** (Jolt Physics v5.6.0). lane/jolt pins
+Confluence runs JoltPhysicsSharp **2.26.0** with JoltPhysics.Native **1.3.0** (Jolt Physics v5.7.0) since 2026-11-30,
+as Tranquillity develop (#548, #551, #558); 2.23.0 / 1.1.0 (v5.6.0) before. From 2.26 the three layer filters are reference
+counted (the PhysicsSystem holds a reference), so the 2.22/2.23 disowning at teardown is gone. lane/jolt pins
 2.19.1 / 1.0.4 for its patched joltc, which lets several regions in one process step in parallel. On Confluence's stock
 native a process with several regions runs them on one job pool, taking turns: safe, just not parallel. A grid owner who
-needs parallel stepping would need a patched joltc rebuilt for 1.1.0 (lane/jolt's `native/joltc` recipe, not carried here).
+needs parallel stepping would need a patched joltc rebuilt for 1.3.0 (lane/jolt's `native/joltc` recipe, not carried here).
 
 Core support from Tranquillity #270 (`1162fc6dda`) is ported separately: `PhysicsActor.SetConstantForce`,
 `ScenePresence.SetConstantForce`, the `AgentData` constant-force fields, and `llSetForce` from an attachment in
@@ -76,7 +82,8 @@ decoding, which Confluence does not ship; one sculpt case in `PrimHullWiringTest
 
 The harness reads `RegionServerDefaults.ini` beside it, a copy of `bin/OpenSimDefaults.ini` made when the harness is
 built: rebuild the test projects after changing `[Jolt]` there. Harness baselines are
-`ci/baselines/stock-1.1.0-win-x64` (develop's `stock-1.0.4-*` folders are for its native and are not kept), recorded from
+`ci/baselines/stock-1.3.0-win-x64` (recorded 2026-11-30 with Jolt 5.7.0; `stock-1.1.0-win-x64` before, in git history;
+develop's `stock-1.0.4-*` folders are for its native and are not kept), recorded from
 `ci/runs.txt`; check with
 `dotnet Tests/JoltPhysicsHarness/bin/Release/net10.0/JoltPhysicsHarness.dll --check-baseline <outroot> --baselines Tests/JoltPhysicsHarness/ci/baselines`
 after one `--out <outroot>/<run>` per run. Re-recorded 2026-10-21 after the develop sync: two runs a minute apart give

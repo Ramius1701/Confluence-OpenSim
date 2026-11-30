@@ -30202,3 +30202,16 @@ Pushed 89abbd4ade (a log line naming regions had gone out in d5c48764e8's push; 
 the push). Deployed: 3394 files, 0 problems; Robust restarted (clean); the owner's rolling restart covered all 15 regions,
 14:35-14:47, only the known missing-asset errors (Region C mesh, Region F and D scripts, bot scripts, Region B).
 New tracked sources: jrouwe/JoltPhysics (5.7.0, 2026-11-14), joltc and JoltPhysicsSharp (2.24.0 = Jolt 5.7.0).
+## Jolt upgrade to JoltPhysicsSharp 2.26.0 / Jolt 5.7.0 (2026-11-30, owner OK)
+Pins moved in the backend, module and diagnostics projects, JoltNative.PackageVersion and Known (the five native hashes
+match the downloaded JoltPhysics.Native 1.3.0) and assert-joltc-native.ps1 (still at 1.0.4 before). Code: no
+PhysicsSettings.DeterministicSimulation (removed, as #548); the three layer filters are reference counted from 2.26, so the
+2.22/2.23 disowning at teardown is gone (ContactValidateMemoryTests passes); EstimateCollisionResponse takes the
+callback's own ContactSettings (#548 + #558); the Matrix4x4.Transpose calls before shape queries are gone (2.25 dropped
+the binding's transpose; #551). The character contact normal negation was already here.
+Tests: all eight Jolt suites pass (Jolt 1226, Backend 86, Vehicles 820, Diagnostics 18, Harness 804, Prim scenarios 996,
+Avatar 904, Vehicle scenarios 878). The documented test car on 5 degrees at 11 Hz is 1.56% under the equation (was within
+1.5%): its tolerance is now 2%. Harness baselines re-recorded as stock-1.3.0-win-x64 (13 runs, deterministic, 1.1.0 in git
+history). Against 1.1.0 most runs move by millimetres; the crashes change: at 11 Hz the head-on cars sink in far less
+(penetration 0.249 -> 0.021 m), but at 45 Hz the head-on car now rises 1.06 m and tilts 22.6 degrees (was 0.28 m, 2.4).
+Tranquillity marks the same scenario as a known failure. Jolt is off on the live grid.

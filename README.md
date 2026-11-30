@@ -44,7 +44,7 @@ a later phase.
 | Active integration branch | `merge-experiment` (also the repo's default branch) |
 | Windows build | Successful — full solution build, 0 warnings / 0 errors, including Jolt and Phlox |
 | Script engines | YEngine (default); Phlox (LSL, OSSL and SLua with saved running state) optional, off by default |
-| Physics engines | ubODE (default), BulletSim, and Jolt (Jolt Physics v5.6), selectable per region |
+| Physics engines | ubODE (default), BulletSim, and Jolt (Jolt Physics v5.7), selectable per region |
 | Automated tests | Jolt: 2,099 passed, 0 failed. Phlox, including the core and YEngine behaviour it exercises: 5,561 tests (2026-10-16: 5,558 passed, 2 skipped, 1 load-sensitive timing test that passes on its own) |
 | Web/Admin UI | Live-verified against a running Robust instance (real HTTP sessions, admin actions, database writes) |
 | In-world/viewer testing | Live-verified with a real viewer (Firestorm): login, region crossing, weather, a full currency/land-purchase transaction, and spatial WebRTC voice with two real, separately-located participants |

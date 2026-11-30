@@ -806,9 +806,9 @@ hardcoded default:
   a stock unmodified copy: shares some of the same absorbed water/
   wave-response tuning ubODE has above (see `PROJECT_LOG.md`).
 - **Jolt** (`physics = Jolt`, with `meshing = Meshmerizer`) - the
-  [Jolt Physics](https://github.com/jrouwe/JoltPhysics) engine (v5.6.0,
-  MIT, used in shipped commercial titles) through the `JoltPhysicsSharp`
-  2.23 binding, with Legion's OpenSim module from his Tranquillity work
+  [Jolt Physics](https://github.com/jrouwe/JoltPhysics) engine (v5.7.0 since
+  2026-11-30, MIT, used in shipped commercial titles) through the `JoltPhysicsSharp`
+  2.26 binding, with Legion's OpenSim module from his Tranquillity work
   (backend, vehicles, character controller) adopted 2026-10-12 and made
   Confluence-compatible: Mono.Addins registration, late-arriving mesh and
   sculpt assets rebuilt instead of left as boxes, flying avatars not held

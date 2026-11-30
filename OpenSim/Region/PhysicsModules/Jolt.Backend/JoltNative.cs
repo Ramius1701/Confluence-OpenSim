@@ -123,10 +123,11 @@ namespace OpenSim.Region.PhysicsModules.Jolt.Backend
     public static class JoltNative
     {
         /// <summary>The package the stock native comes from, and the version the projects use (the one JoltPhysicsSharp
-        /// 2.23.0 depends on). A package bump fails JoltNativePackageTests until the record below is checked again.</summary>
-        // [Confluence: 1.1.0 (Jolt Physics v5.6.0) with JoltPhysicsSharp 2.23.0; lane/jolt pins 1.0.4 with 2.19.1.]
+        /// 2.26.0 depends on). A package bump fails JoltNativePackageTests until the record below is checked again.</summary>
+        // [Confluence: 1.3.0 (Jolt Physics v5.7.0) with JoltPhysicsSharp 2.26.0 since 2026-11-30, as Tranquillity #548;
+        // 1.1.0 (v5.6.0) with 2.23.0 before.]
         public const string PackageId = "JoltPhysics.Native";
-        public const string PackageVersion = "1.1.0";
+        public const string PackageVersion = "1.3.0";
 
         /// <summary>
         /// The platforms the module has a native for, by runtime identifier: the runtimes/ folder the package puts the
@@ -147,18 +148,19 @@ namespace OpenSim.Region.PhysicsModules.Jolt.Backend
         /// Every joltc build the module knows, with its SHA-256 (upper-case hex). The package entries are read from the
         /// JoltPhysics.Native package of <see cref="PackageVersion"/>.
         /// </summary>
-        // [Confluence: the JoltPhysics.Native 1.1.0 files, read from the package on 2026-10-12; win-x64 is the one
-        // Confluence's tests run on. lane/jolt's patched builds are compiled from the joltc behind 1.0.4, whose
-        // structures 2.23.0 no longer matches, so they are not listed, and Confluence has no patched build for 1.1.0.
+        // [Confluence: the JoltPhysics.Native 1.3.0 files (Tranquillity #548's record, checked against the package on
+        // 2026-11-30); win-x64 is the one Confluence's tests run on. lane/jolt's patched builds are compiled from the
+        // joltc behind 1.0.4, whose structures 2.26.0 no longer matches, so they are not listed, and Confluence has no
+        // patched build for 1.3.0.
         // On the stock native every region in a process steps on one job pool, taking turns: safe with any number of
         // regions per process, but not in parallel.]
         public static readonly IReadOnlyList<JoltNativeBuild> Known = new[]
         {
-            Stock("win-x64", "joltc.dll", "79125AB6882A1AEEECD5509BFE9EDF383E8E48A34D9A8B642A6B9A197D44DF74", tested: true),
-            Stock("linux-x64", "libjoltc.so", "3800CC6FFF9E5470C524B15E8895599F90E9B96129B3F5CF9F76504BEDA178A3", tested: false),
-            Stock("win-arm64", "joltc.dll", "D32B29B9AADFD7887E4681302A766C5476A196C6AD77FF1F86473BBFB47325E0", tested: false),
-            Stock("linux-arm64", "libjoltc.so", "DAF06442FDF25BD2FC4234C252E3862CA3A94E32792A4466A9D93723C8BB03CB", tested: false),
-            Stock("osx", "libjoltc.dylib", "386DBEEC5E6892C218F9692572528EE3AF748184C9298861C90AAC1E3443C2EC", tested: false),
+            Stock("win-x64", "joltc.dll", "2DF8E823A82FCBA0E5FCF33F0E162760CE88C1BDE481436A36A356C478F17844", tested: true),
+            Stock("linux-x64", "libjoltc.so", "1ACCF71DC32C4125C161C989AF26D1EDAC9C8361AD7B3DA0EF23B55EC5D43232", tested: false),
+            Stock("win-arm64", "joltc.dll", "3B57E253211BAF1A0BDA773A997329AC5C1E9C48AE3B6630457DEDBBDFF94D37", tested: false),
+            Stock("linux-arm64", "libjoltc.so", "EE6BC8BD85B2FAAC0D74094D97443A35E73604D60A1FC203788A831CE9B78E6A", tested: false),
+            Stock("osx", "libjoltc.dylib", "AD00673D2597313468E6B7F521C90BE3084431BAB6DEFD13198A08FD94612739", tested: false),
         };
 
         private static JoltNativeBuild Stock(string folder, string file, string sha256, bool tested)
@@ -337,7 +339,7 @@ namespace OpenSim.Region.PhysicsModules.Jolt.Backend
             if (hook == null || hook.EventHandlerType != typeof(DllImportResolver))
                 throw new JoltNativeException(
                     "Jolt physics: JoltPhysicsSharp has no JoltApi.JoltDllImporterResolver hook, so the module cannot make it " +
-                    "load the checked joltc. The binding is pinned to 2.19.1; a newer one needs this loader updated.");
+                    "load the checked joltc. The binding is pinned to 2.26.0; a different one needs this loader updated.");
             hook.AddEventHandler(null, new DllImportResolver(Resolve));
         }
     }

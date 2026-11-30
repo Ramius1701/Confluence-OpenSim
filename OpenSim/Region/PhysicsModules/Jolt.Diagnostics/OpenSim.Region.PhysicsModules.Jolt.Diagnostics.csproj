@@ -44,7 +44,7 @@
     <ProjectReference Include="..\Jolt\OpenSim.Region.PhysicsModules.Jolt.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="JoltPhysicsSharp" Version="2.23.0" PrivateAssets="all" />
+    <PackageReference Include="JoltPhysicsSharp" Version="2.26.0" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="OpenSim.Region.PhysicsModules.Jolt.Diagnostics.Tests" />
