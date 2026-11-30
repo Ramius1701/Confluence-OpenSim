@@ -27,6 +27,7 @@
 
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net;
 using System.Reflection;
@@ -66,6 +67,8 @@ namespace OpenSim.Region.ClientStack.Linden
 
         private readonly Dictionary<UUID, Queue<byte[]>> queues = new();
         private readonly Dictionary<UUID, UUID> m_AvatarQueueUUIDMapping = new();
+        // One per agent, shared by every poll handler registered for it, so that a new event wakes the waiting poll.
+        private readonly ConcurrentDictionary<UUID, PollServiceSignal> m_signals = new();
 
         #region INonSharedRegionModule methods
         public virtual void Initialise(IConfigSource config)
@@ -223,6 +226,7 @@ namespace OpenSim.Region.ClientStack.Linden
                     byte[] evData = Util.UTF8NBGetbytes(OSDParser.SerializeLLSDInnerXmlString(data));
                     lock (queue)
                         queue.Enqueue(evData);
+                    WakePoll(avatarID);
                 }
                 else
                 {
@@ -247,6 +251,7 @@ namespace OpenSim.Region.ClientStack.Linden
                 {
                     lock (queue)
                         queue.Enqueue(evData);
+                    WakePoll(avatarID);
                 }
                 else
                 {
@@ -273,6 +278,7 @@ namespace OpenSim.Region.ClientStack.Linden
                 {
                     lock (queue)
                         queue.Enqueue(o.ToArray());
+                    WakePoll(avatarID);
                 }
                 else
                 {
@@ -291,6 +297,12 @@ namespace OpenSim.Region.ClientStack.Linden
 
         #endregion
 
+        private void WakePoll(UUID agentID)
+        {
+            if (m_signals.TryGetValue(agentID, out PollServiceSignal signal))
+                signal.Set();
+        }
+
         private void ClientClosed(UUID agentID, Scene scene)
         {
             //m_log.DebugFormat("[EVENTQUEUE]: Closed client {0} in region {1}", agentID, m_scene.RegionInfo.RegionName);
@@ -298,6 +310,7 @@ namespace OpenSim.Region.ClientStack.Linden
             lock (queues)
             {
                 queues.Remove(agentID);
+                m_signals.TryRemove(agentID, out _);
 
                 lock (m_AvatarQueueUUIDMapping)
                     m_AvatarQueueUUIDMapping.Remove(agentID);
@@ -396,7 +409,10 @@ namespace OpenSim.Region.ClientStack.Linden
 
             caps.RegisterPollHandler(
                 "EventQueueGet",
-                    new PollServiceEventArgs(null, GenerateEqgCapPath(eventQueueGetUUID), HasEvents, GetEvents, NoEvents, Drop, agentID, VIEWERKEEPALIVE));
+                    new PollServiceEventArgs(null, GenerateEqgCapPath(eventQueueGetUUID), HasEvents, GetEvents, NoEvents, Drop, agentID, VIEWERKEEPALIVE)
+                    {
+                        EventSignal = m_signals.GetOrAdd(agentID, _ => new PollServiceSignal())
+                    });
         }
 
         public bool HasEvents(UUID _, UUID agentID)

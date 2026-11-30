@@ -33,6 +33,7 @@ using log4net;
 using OpenSim.Framework.Monitoring;
 using Amib.Threading;
 using System.Collections.Generic;
+using System.Linq;
 using System.Collections.Concurrent;
 
 namespace OpenSim.Framework.Servers.HttpServer
@@ -41,12 +42,16 @@ namespace OpenSim.Framework.Servers.HttpServer
     {
         private static readonly ILog m_log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
 
-        private readonly ConcurrentQueue<PollServiceHttpRequest> m_retryRequests = new();
+        // The signals that have requests with nothing to send yet; each signal holds its own. They are checked again
+        // at the next periodic recheck, or at once when their source signals. Held by signal so that a signal costs
+        // the same however many other requests are waiting. [Tranquillity #560]
+        private readonly HashSet<PollServiceSignal> m_parked = new();
+        private readonly object m_parkedLock = new();
         private readonly int m_WorkerThreadCount = 0;
         private ObjectJobEngine m_workerPool;
         private Thread m_retrysThread;
 
-        private bool m_running = false;
+        private volatile bool m_running = false;
 
         public PollServiceRequestManager(bool performResponsesAsync, uint pWorkerThreadCount, int pTimeout)
         {
@@ -73,14 +78,61 @@ namespace OpenSim.Framework.Servers.HttpServer
 
         private void ReQueueEvent(PollServiceHttpRequest req)
         {
-            if (m_running)
-                m_retryRequests.Enqueue(req);
+            lock (m_parkedLock)
+            {
+                if (m_running)
+                    Park(req);
+            }
+        }
+
+        // The caller holds m_parkedLock.
+        private void Park(PollServiceHttpRequest req)
+        {
+            PollServiceSignal signal = req.PollServiceArgs.EventSignal;
+            signal.Waiting.Add(req);
+            m_parked.Add(signal);
+        }
+
+        // The caller holds m_parkedLock, and removes the signal from m_parked.
+        private void CheckWaiting(PollServiceSignal signal)
+        {
+            foreach (PollServiceHttpRequest req in signal.Waiting)
+                m_workerPool.Enqueue(req);
+            signal.Waiting.Clear();
+        }
+
+        // As ReQueueEvent, for a request that was found to have no events. A signal that arrived after
+        // signalsBeforeCheck was read found nothing parked to wake, so the request is checked again now.
+        private void ParkUnlessSignalled(PollServiceHttpRequest req, int signalsBeforeCheck)
+        {
+            lock (m_parkedLock)
+            {
+                if (!m_running)
+                    return;
+
+                if (req.PollServiceArgs.EventSignal.Count == signalsBeforeCheck)
+                    Park(req);
+                else
+                    m_workerPool.Enqueue(req);
+            }
+        }
+
+        internal void Wake(PollServiceSignal signal)
+        {
+            lock (m_parkedLock)
+            {
+                if (m_running && m_parked.Remove(signal))
+                    CheckWaiting(signal);
+            }
         }
 
         public void Enqueue(PollServiceHttpRequest req)
         {
             if(m_running)
+            {
+                req.PollServiceArgs.EventSignal.Manager = this;
                 m_workerPool.Enqueue(req);
+            }
         }
 
         private void CheckRetries()
@@ -89,8 +141,20 @@ namespace OpenSim.Framework.Servers.HttpServer
             {
                 Thread.Sleep(100);
                 Watchdog.UpdateThread();
-                while (m_running && m_retryRequests.TryDequeue(out PollServiceHttpRequest preq))
-                    m_workerPool.Enqueue(preq);
+                RecheckParked();
+            }
+        }
+
+        private void RecheckParked()
+        {
+            lock (m_parkedLock)
+            {
+                if (!m_running)
+                    return;
+
+                foreach (PollServiceSignal signal in m_parked)
+                    CheckWaiting(signal);
+                m_parked.Clear();
             }
         }
 
@@ -105,7 +169,15 @@ namespace OpenSim.Framework.Servers.HttpServer
 
             try
             {
-                while (m_retryRequests.TryDequeue(out PollServiceHttpRequest req))
+                PollServiceHttpRequest[] parked;
+                lock (m_parkedLock)
+                {
+                    parked = m_parked.SelectMany(signal => signal.Waiting).ToArray();
+                    foreach (PollServiceSignal signal in m_parked)
+                        signal.Waiting.Clear();
+                    m_parked.Clear();
+                }
+                foreach (PollServiceHttpRequest req in parked)
                     req.DoHTTPstop();
             }
             catch
@@ -148,6 +220,9 @@ namespace OpenSim.Framework.Servers.HttpServer
                     return;
                 }
 
+                // Read before the check, so a signal that arrives during it is not missed.
+                int signals = req.PollServiceArgs.EventSignal.Count;
+
                 if (req.PollServiceArgs.HasEvents(req.RequestID, req.PollServiceArgs.Id))
                 {
                     try
@@ -169,7 +244,7 @@ namespace OpenSim.Framework.Servers.HttpServer
                     }
                     else
                     {
-                        ReQueueEvent(req);
+                        ParkUnlessSignalled(req, signals);
                     }
                 }
             }
