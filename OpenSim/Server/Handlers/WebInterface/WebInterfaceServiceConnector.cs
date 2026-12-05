@@ -7041,6 +7041,17 @@ namespace OpenSim.Server.Handlers.WebInterface
         // period, not (timeout x region count).
         // FilterOnlineRegions: WebInterfaceServiceConnector.RegionStatus.cs (from the background check, no live probes).
 
+        // [Confluence] IsRegionAlive for the background status check: the same loopback-first probe, awaited, so checking
+        // every region at once holds no thread while the connections are tried.
+        private static async System.Threading.Tasks.Task<bool> IsRegionAliveAsync(GridRegion region, int timeoutMs)
+        {
+            if (region.InternalEndPoint != null && region.InternalEndPoint.Port > 0
+                    && await Util.IsHostAliveAsync("http://127.0.0.1:" + region.InternalEndPoint.Port + "/", timeoutMs).ConfigureAwait(false))
+                return true;
+
+            return await Util.IsHostAliveAsync(region.ServerURI, timeoutMs).ConfigureAwait(false);
+        }
+
         private static bool IsRegionAlive(GridRegion region, int timeoutMs)
         {
             // Same loopback-first fix already applied to

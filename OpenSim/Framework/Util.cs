@@ -3608,6 +3608,29 @@ namespace OpenSim.Framework
         // a raw socket-timeout error instead of falling back to a default
         // region the same way an unset home/unresolvable last-region ID
         // already does).
+        /// <summary>
+        /// [Confluence] IsHostAlive without holding a thread while the connection is tried: the background check of
+        /// many hosts at once (the web portal's region status) waits on all of them together. True when a TCP connection
+        /// to the URI's host and port opens within the timeout.
+        /// </summary>
+        public static async System.Threading.Tasks.Task<bool> IsHostAliveAsync(string serverURI, int timeoutMs)
+        {
+            try
+            {
+                Uri uri = new Uri(serverURI);
+                using (TcpClient client = new TcpClient())
+                using (CancellationTokenSource cts = new CancellationTokenSource(timeoutMs))
+                {
+                    await client.ConnectAsync(uri.Host, uri.Port, cts.Token).ConfigureAwait(false);
+                    return client.Connected;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static bool IsHostAlive(string serverURI, int timeoutMs)
         {
             try

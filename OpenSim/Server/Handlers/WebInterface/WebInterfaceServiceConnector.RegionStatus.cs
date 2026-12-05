@@ -64,11 +64,15 @@ namespace OpenSim.Server.Handlers.WebInterface
             if (s_regionStatusTimer != null)
                 return;
             lock (s_regionStatusTimerLock)
-                s_regionStatusTimer ??= new Timer(_ => RefreshRegionStatus(), null, RegionStatusRefreshMs, RegionStatusRefreshMs);
+                s_regionStatusTimer ??= new Timer(_ => _ = RefreshRegionStatusAsync(), null, RegionStatusRefreshMs, RegionStatusRefreshMs);
         }
 
         /// <summary>Checks every region a page asked about in the last 10 minutes, in parallel; forgets the rest.</summary>
-        private static void RefreshRegionStatus()
+        /// <remarks>[Confluence 2026-12-06] The probes are awaited, not run as one blocking Task.Run each: fifteen blocking
+        /// probes needed fifteen free pool threads at once, and when Robust's pool had fewer, the probes that started late
+        /// missed the deadline and their regions were recorded as down while they answered at once (seen live: five of
+        /// fifteen regions read "Not reachable publicly" for good).</remarks>
+        private static async System.Threading.Tasks.Task RefreshRegionStatusAsync()
         {
             if (Interlocked.Exchange(ref s_regionStatusRefreshing, 1) == 1)
                 return;
@@ -85,12 +89,9 @@ namespace OpenSim.Server.Handlers.WebInterface
 
                 var probes = new System.Threading.Tasks.Task<bool>[entries.Length];
                 for (int i = 0; i < entries.Length; i++)
-                {
-                    GridRegion region = entries[i].Region;
-                    probes[i] = System.Threading.Tasks.Task.Run(() => IsRegionAlive(region, RegionStatusProbeTimeoutMs));
-                }
-                // IsRegionAlive may try loopback then the public address, each with the full timeout.
-                System.Threading.Tasks.Task.WaitAll(probes, RegionStatusProbeTimeoutMs * 2 + 1000);
+                    probes[i] = IsRegionAliveAsync(entries[i].Region, RegionStatusProbeTimeoutMs);
+                // Each probe may try loopback then the public address, each with the full timeout, and ends by itself.
+                await System.Threading.Tasks.Task.WhenAll(probes).ConfigureAwait(false);
 
                 long checkedAt = Environment.TickCount64;
                 for (int i = 0; i < entries.Length; i++)
