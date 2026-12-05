@@ -316,8 +316,8 @@ namespace OpenSim.Capabilities.Handlers
             List<InventoryCollection> result = new(32);
             List<LLSDFetchInventoryDescendents> libFolders = new(32);
             List<LLSDFetchInventoryDescendents> otherFolders = new(32);
-            HashSet<UUID> libIDs = new();
-            HashSet<UUID> otherIDs = new();
+            HashSet<UUID> libIDs = [];
+            HashSet<UUID> otherIDs = [];
 
             bool dolib = m_LibraryService != null;
 
@@ -440,7 +440,7 @@ namespace OpenSim.Capabilities.Handlers
             // viewers are lasy and want a copy of the linked item sent before the link to it
 
             // look for item links
-            List<UUID> itemIDs = new();
+            List<UUID> itemIDs = [];
             foreach (InventoryItemBase item in contents.Items)
             {
                 //m_log.DebugFormat("[XXX]:   {0} {1}", item.Name, item.AssetType);
