@@ -21,8 +21,9 @@ public class WebRegionStatusCacheTests
     private static bool Cached(GridRegion r)
         => (bool)T.GetMethod("IsRegionOnlineCached", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, new object[] { r })!;
 
+    // [Confluence 2026-12-06] the refresh awaits its probes now (RefreshRegionStatusAsync); the test waits for it
     private static void Refresh()
-        => T.GetMethod("RefreshRegionStatus", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
+        => ((System.Threading.Tasks.Task)T.GetMethod("RefreshRegionStatusAsync", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null)!).GetAwaiter().GetResult();
 
     private static int FreePort()
     {
