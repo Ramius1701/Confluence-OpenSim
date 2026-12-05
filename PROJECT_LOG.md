@@ -30215,3 +30215,30 @@ Avatar 904, Vehicle scenarios 878). The documented test car on 5 degrees at 11 H
 history). Against 1.1.0 most runs move by millimetres; the crashes change: at 11 Hz the head-on cars sink in far less
 (penetration 0.249 -> 0.021 m), but at 45 Hz the head-on car now rises 1.06 m and tilts 22.6 degrees (was 0.28 m, 2.4).
 Tranquillity marks the same scenario as a known failure. Jolt is off on the live grid.
+## Deploy of the Jolt upgrade and opensim #86 (2026-11-30)
+The first full Phlox run on both (48d3e3ae3e) aborted at 6363 tests: "Internal CLR error (0x80131506)" in
+NotecardFloodTests.TwoReadersRestartingAtEofFor60Seconds (PostDataserverToPrim, managed code only). Neither change touches
+Phlox, no Phlox test starts the Jolt native and joltc is not in its output; rerun alone, 6912/6914 passed. Deployed with
+the grid down: 16 targets x 301 files, 0 problems; the live joltc.dll matches JoltPhysics.Native 1.3.0. Robust was
+started twice (one copy quit through its console after 33 s); one runs, grid info answers.
+## Region status pill "Not reachable publicly" (2026-11-30 to 12-06)
+Five regions read "Not reachable publicly" on My Regions while each answered on 127.0.0.1 and its public address in
+milliseconds, up for 25 minutes. Cause: RefreshRegionStatus (edc5e5fd58, 10-17) ran one blocking Task.Run per region
+and waited 4 s; when Robust's pool had too few free threads, the late probes missed it and were recorded down. Now
+awaited (Util.IsHostAliveAsync, IsRegionAliveAsync, RefreshRegionStatusAsync), 3471fbe16c; checked against the live
+ports with the pool held to 2 threads: 16 probes in 2 s, each right.
+## Donor check and four batches (2026-12-06)
+opensim-master merged to 4a3a3e0f6a (8fb60c0026): RequestTaskInventory cap (prim contents over HTTP; upstream "Needs
+testing"), a CreateTaskInventoryItem tweak, #91 FetchInventory cosmetics. Our PRs #76 #77 #79 #82 #85 open, clean, no new
+comments; #86 and #87 open (Tampa commented on #87). Tranquillity develop to 2cf89d6440.
+ae2ab1d970: #562 #563 #567 (Jolt; #567's sleep threshold follows the physics rate, the tower test's 0.035/0.05 overrides
+dropped), #569-#571, #574-#578. #574's BasicPhysics row stride bug is also in opensim-master (non-square regions only).
+634e42aa84: #568 #572 #573 #580 and open PRs #581-#583 #585 #587-#595 #597-#599 #602. #594: the child update and
+reprioritization gates were set 10/15 s ahead; EnvironmentTickCountSubtract wraps a negative difference, so they opened at
+once (same lines in opensim-master). #580: a linkset with no stored root loads from its first part; the live logs show one
+such orphan part on Region D, which will appear as its own object after deploy.
+Held: #556 (crossing sample age, 608 source lines) with #564 and #579, which build on it; #584 (object update packing,
+230 lines); #600, #604, #605, #607. Not taken: #565 #566 #601 #603 (tests only). Gloebit has 3 new commits (#111-#113: a
+signed startup report to Gloebit from every region, on by default, GLBReportStartup turns it off) - waiting on the owner.
+Viewers: Firestorm gridlist over https; the SL viewer has 10 voice-channel fixes (passed to Voice). Jolt: no release past
+5.7.0; NuGet 2.30.0 / 1.4.0 unchanged.
