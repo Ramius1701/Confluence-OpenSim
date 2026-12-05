@@ -161,6 +161,8 @@ namespace OpenSim.Region.Framework.Scenes
 
             // Compute the distance...
             double distance = Vector3.Distance(presencePos, entityPos);
+            if (!double.IsFinite(distance))
+                return PriorityQueue.NumberOfQueues - 1; // NaN or infinite: the log below would overflow the queue index
 
             // And convert the distance to a priority queue, this computation gives queues
             // at 10, 20, 40, 80, 160, 320, 640, and 1280m
@@ -212,6 +214,8 @@ namespace OpenSim.Region.Framework.Scenes
             {
                 ScenePresence sp = entity as ScenePresence;
                 distance = Vector3.DistanceSquared(presencePos, sp.AbsolutePosition);
+                if (!float.IsFinite(distance))
+                    return PriorityQueue.NumberOfQueues - 1;
                 if (distance > 400f)
                 {
                     float tmp = (float)Math.Log(distance) * 0.7213475f - 4.321928f;
@@ -234,6 +238,8 @@ namespace OpenSim.Region.Framework.Scenes
                     return pqueue;
 
                 distance = Vector3.DistanceSquared(presencePos, group.AbsolutePosition);
+                if (!float.IsFinite(distance))
+                    return PriorityQueue.NumberOfQueues - 1;
                 if (distance > 400f)
                 {
                     float tmp = (float)Math.Log(distance) * 0.7213475f - 4.321928f;
@@ -256,6 +262,10 @@ namespace OpenSim.Region.Framework.Scenes
                 distance *= 0.6f;
             else if(group.GetSittingAvatarsCount() > 0)
                 distance *= 0.5f;
+
+            // NaN or infinite: the log below would overflow the queue index
+            if (!float.IsFinite(distance))
+                return PriorityQueue.NumberOfQueues - 1;
 
             if (distance > 10f)
             {

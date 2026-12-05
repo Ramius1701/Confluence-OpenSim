@@ -192,7 +192,9 @@ namespace OpenSim.Region.PhysicsModule.BasicPhysics
 
                 float terrainHeight = 0;
                 if (_heightMap != null)
-                    terrainHeight = _heightMap[(int)actor.Position.Y * (int)m_regionExtent.Y + (int)actor.Position.X];
+                    // [Confluence 2026-12-06, Tranquillity #574:] the heightmap is serialised with X as the row
+                    // (height = map[y * sizeX + x]), so the row stride is the region's X size, not its Y size
+                    terrainHeight = _heightMap[(int)actor.Position.Y * (int)m_regionExtent.X + (int)actor.Position.X];
 
                 float height = terrainHeight + actor.Size.Z;
 //                Console.WriteLine("height {0}, actorPosition {1}", height, actorPosition);
