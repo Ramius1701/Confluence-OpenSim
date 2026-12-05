@@ -25,6 +25,7 @@
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+using System.Globalization;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -332,7 +333,12 @@ namespace OpenSim.Data.PGSQL
 
                         foreach (string col in m_ColumnNames)
                         {
-                            data[col] = reader[col].ToString();
+                            // Keep a date in a form that Store and a field key read back exactly, whatever the
+                            // process culture: PostgreSQL timestamps carry microseconds.
+                            object value = reader[col];
+                            data[col] = value is DateTime dt
+                                ? dt.ToString("yyyy-MM-dd HH:mm:ss.FFFFFF", CultureInfo.InvariantCulture)
+                                : value.ToString();
 
                             if (data[col] == null)
                                 data[col] = String.Empty;

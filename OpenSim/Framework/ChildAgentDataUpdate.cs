@@ -726,6 +726,10 @@ namespace OpenSim.Framework
                     if (o is OSDMap om)
                         Anims[i++] = new Animation(om);
                 }
+                // An entry that is not a map carries no animation and was skipped: drop its slot, so
+                // that ScenePresence.CopyFrom does not read a null.
+                if (i < Anims.Length)
+                    Array.Resize(ref Anims, i);
             }
 
             if (args.TryGetValue("default_animation", out tmp) && tmp is OSDMap tmpm)

@@ -25,6 +25,7 @@
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+using System.Globalization;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -153,6 +154,10 @@ namespace OpenSim.Data.PGSQL
             {
                 return NpgsqlDbType.Bytea;
             }
+            if (PGFieldType == "timestamp without time zone")
+            {
+                return NpgsqlDbType.Timestamp;
+            }
 
             return DbtypeFromType(type);
         }
@@ -232,7 +237,14 @@ namespace OpenSim.Data.PGSQL
             }
             if (PGFieldType == "timestamp without time zone")
             {
-                return (DateTime)value;
+                // A generic table row carries the column as the string PGSQLGenericTableHandler read it as:
+                // empty for SQL NULL, otherwise an invariant "yyyy-MM-dd HH:mm:ss.ffffff".
+                if (value is DateTime dt)
+                    return dt;
+                string text = value.ToString();
+                if (text.Length == 0)
+                    return DBNull.Value;
+                return DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.None);
             }
             if (PGFieldType == "double precision")
             {

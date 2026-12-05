@@ -25,6 +25,7 @@
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+using System.Globalization;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -287,7 +288,12 @@ namespace OpenSim.Data.MySQL
 
                         foreach (string col in m_ColumnNames)
                         {
-                            data[col] = reader[col].ToString();
+                            // [Tranquillity #589] A date in the process culture ("11/25/2026 3:04:05 PM" in en-US) is
+                            // not a value MySQL accepts back, so Store would fail on a row read here. Use the form MySQL reads.
+                            object value = reader[col];
+                            data[col] = value is DateTime dt
+                                ? dt.ToString("yyyy-MM-dd HH:mm:ss.FFFFFF", CultureInfo.InvariantCulture)
+                                : value.ToString();
                             if (data[col] == null)
                                 data[col] = string.Empty;
                         }

@@ -122,6 +122,7 @@ namespace OpenSim.Data.PGSQL
             Dictionary<UUID, SceneObjectPart> prims = new Dictionary<UUID, SceneObjectPart>();
             Dictionary<UUID, SceneObjectGroup> objects = new Dictionary<UUID, SceneObjectGroup>();
             SceneObjectGroup grp = null;
+            bool grpRootless = false;
 
             string sql = LoadObjectsQuery;
 
@@ -138,7 +139,17 @@ namespace OpenSim.Data.PGSQL
                         UUID groupID;
                         try
                         {
-                            groupID = new UUID((Guid)reader["SceneGroupID"]);
+                            // A NULL or zero group id names no linkset. Leave that prim out: the zero id also sorts
+                            // first and equals the starting lastGroupID, so it would otherwise be added to no group.
+                            groupID = reader["SceneGroupID"] is Guid storedGroup ? new UUID(storedGroup) : UUID.Zero;
+                            if (groupID.IsZero())
+                            {
+                                _Log.WarnFormat(
+                                    "{0} Prim {1} in region {2} was left out: it has no scene group id",
+                                    LogHeader, reader["UUID"], regionUUID);
+                                continue;
+                            }
+
                             if (!skippedGroupID.IsZero() && groupID.Equals(skippedGroupID))
                             {
                                 _Log.WarnFormat(
@@ -176,18 +187,17 @@ namespace OpenSim.Data.PGSQL
 
                             lastGroupID = groupID;
 
-                            // There sometimes exist OpenSim bugs that 'orphan groups' so that none of the prims are
-                            // recorded as the root prim (for which the UUID must equal the persisted group UUID).  In
-                            // this case, force the UUID to be the same as the group UUID so that at least these can be
-                            // deleted (we need to change the UUID so that any other prims in the linkset can also be
-                            // deleted).
-                            if (!groupID.IsZero() && sceneObjectPart.UUID.NotEqual(groupID))
+                            // No row of this linkset has the group's id, so none is its stored root. The first part
+                            // becomes the root under its own id, so the owner can still see and delete the linkset.
+                            // Its rows, shape and items keep their ids; the next save writes the new group id on every
+                            // part's row. The MySQL and SQLite stores do the same.
+                            grpRootless = sceneObjectPart.UUID.NotEqual(groupID);
+                            if (grpRootless)
                             {
                                 _Log.WarnFormat(
-                                    "[REGION DB]: Found root prim {0} {1} at {2} where group was actually {3}.  Forcing UUID to group UUID",
-                                    sceneObjectPart.Name, sceneObjectPart.UUID, sceneObjectPart.GroupPosition, groupID);
-
-                                sceneObjectPart.UUID = groupID;
+                                    "{0} Linkset {1} in region {2} has no stored root; its first part {3} {4} at {5} is made the root",
+                                    LogHeader, groupID, regionUUID, sceneObjectPart.Name, sceneObjectPart.UUID,
+                                    sceneObjectPart.GroupPosition);
                             }
 
                             grp = new SceneObjectGroup(sceneObjectPart);
@@ -205,11 +215,13 @@ namespace OpenSim.Data.PGSQL
                         {
                             // Black magic to preserve link numbers
                             // Why is this needed, fix this in AddPart method.
+                            // In a linkset with no stored root the stored numbers would leave a gap after the new root,
+                            // so AddPart numbers its parts in link order.
                             int link = sceneObjectPart.LinkNum;
 
                             grp.AddPart(sceneObjectPart);
 
-                            if (link != 0)
+                            if (link != 0 && !grpRootless)
                                 sceneObjectPart.LinkNum = link;
                         }
                     }
@@ -223,8 +235,7 @@ namespace OpenSim.Data.PGSQL
             // most of which probably have no items... get a
             // list from DB of all prims which have items and
             // LoadItems only on those
-            // Keyed by the prim id the rows are stored under, which differs from the loaded id for a root forced to
-            // its group id above.
+            // Keyed by the prim id the rows are stored under.
             List<KeyValuePair<UUID, SceneObjectPart>> primsWithInventory = new List<KeyValuePair<UUID, SceneObjectPart>>();
             string qry = "select distinct \"primID\" from primitems";
             using (NpgsqlConnection conn = new NpgsqlConnection(m_connectionString))

@@ -25,6 +25,8 @@
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+using System.Linq;
+using System.Xml.Linq;
 using System;
 using System.Collections.Generic;
 using System.Collections.Frozen;
@@ -1014,29 +1016,41 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
             obj.RezzerID = Util.ReadUUID(reader, "RezzerID");
         }
 
+        /// <summary>
+        /// Read a permission mask. The writer stores masks as unsigned decimal, so a mask with bit 31 set is above
+        /// int.MaxValue. Older data can hold the same mask as a negative signed value; both forms are accepted.
+        /// </summary>
+        private static uint ReadMask(XmlReader reader, string name)
+        {
+            long value = reader.ReadElementContentAsLong(name, string.Empty);
+            if (value < int.MinValue || value > uint.MaxValue)
+                throw new XmlException(string.Format("{0} value {1} is out of range", name, value));
+            return unchecked((uint)value);
+        }
+
         private static void ProcessBaseMask(SceneObjectPart obj, XmlReader reader)
         {
-            obj.BaseMask = (uint)reader.ReadElementContentAsInt("BaseMask", string.Empty);
+            obj.BaseMask = ReadMask(reader, "BaseMask");
         }
 
         private static void ProcessOwnerMask(SceneObjectPart obj, XmlReader reader)
         {
-            obj.OwnerMask = (uint)reader.ReadElementContentAsInt("OwnerMask", string.Empty);
+            obj.OwnerMask = ReadMask(reader, "OwnerMask");
         }
 
         private static void ProcessGroupMask(SceneObjectPart obj, XmlReader reader)
         {
-            obj.GroupMask = (uint)reader.ReadElementContentAsInt("GroupMask", string.Empty);
+            obj.GroupMask = ReadMask(reader, "GroupMask");
         }
 
         private static void ProcessEveryoneMask(SceneObjectPart obj, XmlReader reader)
         {
-            obj.EveryoneMask = (uint)reader.ReadElementContentAsInt("EveryoneMask", string.Empty);
+            obj.EveryoneMask = ReadMask(reader, "EveryoneMask");
         }
 
         private static void ProcessNextOwnerMask(SceneObjectPart obj, XmlReader reader)
         {
-            obj.NextOwnerMask = (uint)reader.ReadElementContentAsInt("NextOwnerMask", string.Empty);
+            obj.NextOwnerMask = ReadMask(reader, "NextOwnerMask");
         }
 
         private static void ProcessFlags(SceneObjectPart obj, XmlReader reader)
@@ -1497,27 +1511,16 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
 
         private static void ProcessShpMedia(PrimitiveBaseShape shp, XmlReader reader)
         {
-            string value;
-            try
-            {
-                // The STANDARD content of Media elemet is escaped XML string (with &gt; etc).
-                value = reader.ReadElementContentAsString("Media", string.Empty);
-                shp.Media = PrimitiveBaseShape.MediaList.FromXml(value);
-            }
-            catch (XmlException)
-            {
-                // There are versions of OAR files that contain unquoted XML.
-                // ie ONE comercial fork that never wanted their oars to be read by our code
-                try
-                {
-                    value = reader.ReadInnerXml();
-                    shp.Media = PrimitiveBaseShape.MediaList.FromXml(value);
-                }
-                catch
-                {
-                    m_log.ErrorFormat("[SERIALIZER] Failed parsing halcyon MOAP information");
-                }
-            }
+            // [Tranquillity #572] Read the whole element first, so the reader always ends after </Media> whatever it
+            // holds and the rest of the shape still reads.
+            XElement media = (XElement)XNode.ReadFrom(reader);
+
+            // The STANDARD content of Media elemet is escaped XML string (with &gt; etc).
+            // There are versions of OAR files that contain unquoted XML, as child elements.
+            string value = media.HasElements
+                ? string.Concat(media.Nodes().Select(n => n.ToString(SaveOptions.DisableFormatting)))
+                : media.Value;
+            shp.Media = PrimitiveBaseShape.MediaList.FromXml(value);
         }
 
         // ── [Confluence] InWorldz/Halcyon archive elements ────────────────────────────────────────────────────────────
@@ -2002,6 +2005,10 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
                 throw new XmlException(string.Format("Error parsing object {0} {1}", obj.Name, obj.UUID));
 
             reader.ReadEndElement(); // SceneObjectPart
+
+            // A part with no Shape element gets the shape an empty Shape element reads as, so that the
+            // object can be measured and written again.
+            obj.Shape ??= new PrimitiveBaseShape();
 
             obj.AggregateInnerPerms();
             // m_log.DebugFormat("[SceneObjectSerializer]: parsed SOP {0} {1}", obj.Name, obj.UUID);
