@@ -1343,7 +1343,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
                     oldUser.LastName = lastname;
                     oldUser.IsLocal = true;
                     oldUser.HomeURL = string.Empty;
-                    oldUser.HasGridUserTried = true;
+                    // [Tranquillity #611] not marked as tried: the account lookup still supplies the display name
                 }
                 else
                 {
@@ -1361,7 +1361,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
                     oldUser.LastName = lastname;
                     oldUser.IsLocal = true;
                     oldUser.HomeURL = string.Empty;
-                    oldUser.HasGridUserTried = true;
+                    // [Tranquillity #611] not marked as tried: the account lookup still supplies the display name
                 }
                 else
                 {

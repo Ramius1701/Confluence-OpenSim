@@ -513,18 +513,23 @@ namespace OpenSim.Groups
                 {
                     OnNewGroupNotice?.Invoke(GroupID, NoticeID);
 
-                    // Send notice out to everyone that wants notices
-                    foreach (GroupMembersData member in m_groupData.GetGroupMembers(remoteAgentIDstr, GroupID))
+                    // Send notice out to everyone that wants notices.
+                    // [Tranquillity #616, adapted: our module has no GroupNoticeSender yet] The member lookup and the
+                    // sending run off the thread that delivered the sender's IM, so a large group does not hold it.
+                    Util.FireAndForget(_ =>
                     {
-                        GridInstantMessage msg = CreateGroupNoticeIM(UUID.Zero, NoticeID, (byte)InstantMessageDialog.GroupNotice);
-                        // to the members who take notices and whose roles give "Receive notices"
-                        if (member.AcceptNotices && (member.AgentPowers & (ulong)GroupPowers.ReceiveNotices) != 0)
+                        foreach (GroupMembersData member in m_groupData.GetGroupMembers(remoteAgentIDstr, GroupID))
                         {
-                            // Build notice IIM, one of reach, because the sending may be async
-                            msg.toAgentID = member.AgentID.Guid;
-                            OutgoingInstantMessage(msg, member.AgentID);
+                            // to the members who take notices and whose roles give "Receive notices"
+                            if (member.AcceptNotices && (member.AgentPowers & (ulong)GroupPowers.ReceiveNotices) != 0)
+                            {
+                                // Build notice IIM, one of reach, because the sending may be async
+                                GridInstantMessage msg = CreateGroupNoticeIM(UUID.Zero, NoticeID, (byte)InstantMessageDialog.GroupNotice);
+                                msg.toAgentID = member.AgentID.Guid;
+                                OutgoingInstantMessage(msg, member.AgentID);
+                            }
                         }
-                    }
+                    }, null, "Groups.SendNotice");
                 }
             }
 
