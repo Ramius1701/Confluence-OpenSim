@@ -30242,3 +30242,26 @@ Held: #556 (crossing sample age, 608 source lines) with #564 and #579, which bui
 signed startup report to Gloebit from every region, on by default, GLBReportStartup turns it off) - waiting on the owner.
 Viewers: Firestorm gridlist over https; the SL viewer has 10 voice-channel fixes (passed to Voice). Jolt: no release past
 5.7.0; NuGet 2.30.0 / 1.4.0 unchanged.
+Pushed 12-06 with the Gloebit refresh to a0e33e33ae (2fba55c960; GLBReportStartup left at its default, on, by the
+owner's call); deployed 12-06 (3392 files), Robust and the regions restarted after midnight 12-07.
+## Donor check and four steps (2026-12-07)
+a4d3b9cd65 merges opensim-master 3bb69f4628: an experimental PhysX module (MagicPhysX, native libraries in bin, not
+selected), DreamStorm water for ubODE, small fixes. Conflicts: PrimitiveBaseShape and Meshmerizer took upstream's form
+(reflection probe clamp, sculpt mask 0x3f); ubOde ODEDynamics hover over water runs our boat water
+(BoatWaterDynamicsEnabled) or upstream's DreamStorm tilt, never both (our local renamed boatWaveTilt). Upstream bug seen:
+ODEScene reads m_DreamStorm_* keys while the ini examples set DreamStorm_*.
+58f445e9aa: Tranquillity #606 (tests; the code was here), #608, #611, #614, #616 (adapted: our GroupsModule sends notices
+on a FireAndForget, it has no GroupNoticeSender). #609 was already here. #613 held (needs SculptMapPixels.cs, not on
+develop).
+a359292eed: #600 (FSAssets: a damaged spool copy no longer hides or replaces the store copy), #604 (Phlox llMinEventDelay
+and touch). Not applicable: #610 (no IPluginDiscovery here), #615 (their image stack is SkiaSharp/CoreJ2K, ours
+System.Drawing). Held for the owner: #612 - our RegionStore 70-74 already has its utf8mb4 text, experienceID,
+SitTargetActive and indexes; the one gap is prims.KeyframeMotion blob to mediumblob, which would be our migration 75.
+Phlox suite: 15 OSSL tests failed in the full run and passed alone. OSSL_Api reads [OSSL] once per process, so the first
+test to make one fixed the threat level for the rest; a new test now got there first with VeryLow. Ported Tranquillity
+#396 (tests only: YEngineProcessState resets the OSSL statics for each harness with YEngine).
+Sized, not ported: #584 (object update packing, 230 lines; fixes one- and two-byte length wraps that corrupt the datagram
+for a PBR material on many faces, EnsureRoom refusing writes that fit, empty datagrams; LLUDPZeroEncoder may overlap our
+upstream PR #85) - live-relevant. #605 (Jolt vehicle turn friction, 601 lines, applies clean), #607 (InWorldz vehicle
+crashes, 150 lines, 4 JoltPrim hunks fail), #556 with #564 #579 (crossing sample age, 26 failed hunks, adds three optional
+sim-to-sim object fields): Jolt-side, Jolt is off on the live grid.
