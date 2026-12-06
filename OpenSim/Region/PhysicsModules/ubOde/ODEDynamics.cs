@@ -722,6 +722,16 @@ namespace OpenSim.Region.PhysicsModule.ubOde
             return vec;
         }
 
+        private static Quaternion TiltTo(Vector3 normal)
+        {
+            // Axis = Z cross normal; angle between them.
+            Vector3 axis = new Vector3(-normal.Y, normal.X, 0f);
+            float len = axis.Length();
+            if (len < 1e-6f)
+                return Quaternion.Identity;
+            return Quaternion.CreateFromAxisAngle(axis / len, MathF.Acos(Math.Clamp(normal.Z, -1f, 1f)));
+        }
+
         public static void GetRollPitch(Quaternion rot, out float roll, out float pitch)
         {
             // assuming rot is normalised
@@ -897,6 +907,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 m_ffactor = 1f;
             }
 
+            Quaternion waterTilt = Quaternion.Identity;
             // hover
             if (m_VhoverTimescale < 300 && rootPrim.m_prim_geom != IntPtr.Zero)
             {
@@ -913,7 +924,15 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 {
                     if ((m_flags & VehicleFlag.HOVER_WATER_ONLY) != 0)
                     {
-                        perr += GetDynamicBoatWaterHeight(pos.X, pos.Y);
+                        // [Confluence merge 2026-12-07] Our dynamic boat water (GuntharDeNiro 9db8b8a27c, BoatWaterDynamicsEnabled) tilts
+                        // the boat by torque below; upstream's DreamStorm water tilts it through waterTilt. Only one of them runs.
+                        if (UsesDynamicBoatWater())
+                            perr += GetDynamicBoatWaterHeight(pos.X, pos.Y);
+                        else
+                        {
+                            perr += _pParentScene.WaterHeightAt(pos.X, pos.Y);
+                            waterTilt = TiltTo(_pParentScene.WaterNormalAt(pos.X, pos.Y));
+                        }
                     }
                     else if ((m_flags & VehicleFlag.HOVER_TERRAIN_ONLY) != 0)
                     {
@@ -924,7 +943,10 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                         if (t > _pParentScene.WaterLevel)
                             perr += t;
                         else
+                        {
                             perr += _pParentScene.WaterLevel;
+                            waterTilt = TiltTo(_pParentScene.WaterNormalAt(pos.X, pos.Y));
+                        }
                     }
                 }
                 else if (t > m_VhoverHeight)
@@ -1017,7 +1039,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
 
                 m_ampwr = 1.0f - 0.8f * m_verticalAttractionEfficiency;
 
-                GetRollPitch(irotq, out float roll, out float pitch);
+                GetRollPitch(irotq * waterTilt, out float roll, out float pitch);
 
                 if (roll > halfpi)
                     roll = pi - roll;
@@ -1088,11 +1110,11 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 if (UsesDynamicBoatWater())
                 {
                     Vector3 targetUp = GetDynamicBoatWaterNormal(rootPrim.Position.X, rootPrim.Position.Y);
-                    Vector3 waterTilt = Vector3.Cross(Vector3.UnitZ, targetUp) * irotq;
+                    Vector3 boatWaveTilt = Vector3.Cross(Vector3.UnitZ, targetUp) * irotq;
                     float waterTiltStrength = _pParentScene.BoatWaterTiltStrength;
-                    torque.X += waterTilt.X * ftmp * waterTiltStrength;
+                    torque.X += boatWaveTilt.X * ftmp * waterTiltStrength;
                     if ((m_flags & VehicleFlag.LIMIT_ROLL_ONLY) == 0)
-                        torque.Y += waterTilt.Y * ftmp * waterTiltStrength;
+                        torque.Y += boatWaveTilt.Y * ftmp * waterTiltStrength;
                 }
             }
             else

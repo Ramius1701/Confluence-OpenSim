@@ -754,9 +754,7 @@ namespace OpenSim.Region.PhysicsModule.Meshing
             }
 
             PrimMesher.SculptMesh.SculptType sculptType;
-            // [Confluence: Tranquillity #292] The low three bits are the map type; 64 (invert) and 128 (mirror) are flags,
-            // read below. Without the mask a mirrored or inverted map fell through to the default type.
-            switch ((OpenMetaverse.SculptType)(primShape.SculptType & 0x07))
+            switch ((OpenMetaverse.SculptType)(primShape.SculptType & 0x3f))
             {
                 case OpenMetaverse.SculptType.Cylinder:
                     sculptType = PrimMesher.SculptMesh.SculptType.cylinder;
