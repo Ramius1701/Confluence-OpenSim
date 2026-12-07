@@ -876,6 +876,12 @@ namespace OpenSim.Region.CoreModules.Scripting.VectorRender
         {
             try
             {
+                // [Confluence merge 2026-12-08] opensim-master's http(s)-only check (07b6868edb); its filter and
+                // no-redirect rule are already covered by ours below, which checks each redirect hop.
+                if (Uri.TryCreate(url, UriKind.Absolute, out Uri scheme) &&
+                        scheme.Scheme != Uri.UriSchemeHttp && scheme.Scheme != Uri.UriSchemeHttps)
+                    return null;
+
                 // A refused URL is drawn as the same error box as an unreachable one.
                 if (Uri.TryCreate(url, UriKind.Absolute, out Uri uri) && !m_outboundUrlFilter.CheckAllowed(uri))
                 {

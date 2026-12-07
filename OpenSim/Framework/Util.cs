@@ -1815,7 +1815,6 @@ namespace OpenSim.Framework
             return ep;
         }
 
-
         /// <summary>
         /// Converts a URL to a IPAddress
         /// </summary>

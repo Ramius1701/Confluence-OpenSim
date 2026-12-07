@@ -1365,7 +1365,6 @@ namespace OpenSim.Framework.Servers.HttpServer
                 IPEndPoint caller = ScriptRequestEndPoint.Of(request);
                 xmlRprcRequest.Params.Add(caller); // Param[1]
                 xmlRprcRequest.Params.Add(request.Url); // Param[2]
-
                 xmlRprcRequest.Params.Add(request.Headers["x-forwarded-for"]); // Param[3]
 
                 // reserve this for

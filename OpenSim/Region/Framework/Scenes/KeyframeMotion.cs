@@ -27,11 +27,8 @@
 
 using System;
 using System.Timers;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
-using System.Diagnostics;
-using System.Reflection;
 using System.Threading;
 using OpenMetaverse;
 using OpenSim.Framework;
@@ -306,63 +303,35 @@ namespace OpenSim.Region.Framework.Scenes
                 m_timerStopped = true;
         }
 
+        // Serialized data format.
+        // This data arrives from untrusted sources (object XML from other regions, hypergrid
+        // visitors' assets, OARs/IARs), so it must never be handed to BinaryFormatter.
+        // Format 1: "KFM" + version byte, followed by the fields written by WriteFormat1().
+        // Older data, written by BinaryFormatter (MS-NRBF), is read with the safe NrbfReader,
+        // which only builds plain values and never instantiates types named in the payload.
+        private static readonly byte[] m_formatMagic = { (byte)'K', (byte)'F', (byte)'M' };
+        private const byte FORMAT_VERSION = 1;
+        private const int MAX_FRAMES = 65536;
+        private const int MIN_KEYFRAME_BYTES = 1 + 16 + 4 + 4 + 12 + 12;
+        private const string NRBF_TYPENAME = "OpenSim.Region.Framework.Scenes.KeyframeMotion";
+
         public static KeyframeMotion FromData(SceneObjectGroup grp, Byte[] data)
         {
             KeyframeMotion newMotion = null;
 
             try
             {
-                // ONLY the explicit KFM1 format is accepted. Legacy BinaryFormatter
-                // blobs (and any malformed / short / oversized input) are refused by
-                // returning null - callers treat that as "no keyframe motion", which
-                // is the intended graceful degradation. We never BinaryFormatter-
-                // deserialize this (possibly foreign) byte[].
-                if (data == null || data.Length < 8 || data.Length > KFM_MAX_BYTES)
+                if (data is null || data.Length == 0)
                     return null;
 
-                using (MemoryStream ms = new MemoryStream(data, false))
-                using (BinaryReader br = new BinaryReader(ms))
-                {
-                    if (br.ReadByte() != (byte)'K' || br.ReadByte() != (byte)'F' ||
-                        br.ReadByte() != (byte)'M' || br.ReadByte() != (byte)'1')
-                        return null;
-                    if (br.ReadUInt32() != KFM_VERSION)
-                        return null;
+                newMotion = new KeyframeMotion(null, PlayMode.Forward, DataFormat.Translation | DataFormat.Rotation);
+                bool ok = IsConfluenceKfm1(data) ? newMotion.ReadConfluenceKfm1(data)
+                        : IsFormat1(data) ? newMotion.ReadFormat1(data) : newMotion.ReadLegacyNrbf(data);
+                if (!ok || !newMotion.IsValid())
+                    return null;
 
-                    newMotion = new KeyframeMotion();
-
-                    newMotion.m_serializedPosition = ReadVector3(br);
-                    newMotion.m_basePosition = ReadVector3(br);
-                    newMotion.m_baseRotation = ReadQuaternion(br);
-                    newMotion.m_currentFrame = ReadKeyframe(br);
-
-                    int frameCount = br.ReadInt32();
-                    if (frameCount < 0 || frameCount > KFM_MAX_FRAMES)
-                        return null;
-                    List<Keyframe> frames = new List<Keyframe>(frameCount);
-                    for (int i = 0; i < frameCount; i++)
-                        frames.Add(ReadKeyframe(br));
-                    newMotion.m_frames = frames;
-
-                    int kfCount = br.ReadInt32();
-                    if (kfCount < -1 || kfCount > KFM_MAX_FRAMES)
-                        return null;
-                    if (kfCount < 0)
-                        newMotion.m_keyframes = null;
-                    else
-                    {
-                        Keyframe[] kfs = new Keyframe[kfCount];
-                        for (int i = 0; i < kfCount; i++)
-                            kfs[i] = ReadKeyframe(br);
-                        newMotion.m_keyframes = kfs;
-                    }
-
-                    newMotion.m_mode = (PlayMode)br.ReadInt32();
-                    newMotion.m_data = (DataFormat)br.ReadInt32();
-                    newMotion.m_running = br.ReadBoolean();
-                    newMotion.m_iterations = br.ReadInt32();
-                    newMotion.m_skipLoops = br.ReadInt32();
-                }
+                // match the state BinaryFormatter used to leave behind (constructor not run)
+                newMotion.m_timerStopped = false;
 
                 newMotion.m_group = grp;
 
@@ -424,21 +393,79 @@ namespace OpenSim.Region.Framework.Scenes
                 Start();
         }
 
-        // ---- KFM1 safe serialization format ----
-        // Explicit length-prefixed binary, replaces the old BinaryFormatter blob.
-        // Magic 'K''F''M''1' + uint version, then the serializable fields written
-        // by hand. No type names in the stream; nothing arbitrary is instantiated.
-        private const uint KFM_VERSION = 1;
-        private const int  KFM_MAX_FRAMES = 1 << 20;          // sanity bound on counts
-        private const int  KFM_MAX_BYTES  = 16 * 1024 * 1024; // sanity bound on blob size
+        // [Confluence merge 2026-12-08] Confluence wrote its own BinaryFormatter-free format from 2026-08-08
+        // (3ec6c7d209) until opensim-master's format 1 replaced it here: "KFM1" + uint version 1, keyframe
+        // flags as two bools. Prims saved on a Confluence grid in that time still hold it, so it stays readable.
+        // Upstream's format 1 has the byte 1 after "KFM"; this one has the character '1' (0x31).
+        private const uint CONFLUENCE_KFM1_VERSION = 1;
 
-        // Parameterless ctor used only by FromData() to build an instance we then
-        // populate field-by-field from a KFM1 blob.
-        private KeyframeMotion()
+        private static bool IsConfluenceKfm1(byte[] data)
         {
-            m_timerStopped = true;
-            m_isCrossing = false;
-            m_waitingCrossing = false;
+            return data.Length >= 8 && data[0] == (byte)'K' && data[1] == (byte)'F' && data[2] == (byte)'M' &&
+                   data[3] == (byte)'1' && BitConverter.ToUInt32(data, 4) == CONFLUENCE_KFM1_VERSION;
+        }
+
+        private bool ReadConfluenceKfm1(byte[] data)
+        {
+            using MemoryStream ms = new MemoryStream(data, false);
+            using BinaryReader br = new BinaryReader(ms);
+            br.ReadBytes(8);
+
+            m_serializedPosition = ReadVector3(br);
+            m_basePosition = ReadVector3(br);
+            m_baseRotation = ReadQuaternion(br);
+            m_currentFrame = ReadConfluenceKfm1Keyframe(br);
+
+            int count = ReadConfluenceKfm1Count(br, false);
+            m_frames = new List<Keyframe>(count);
+            for (int i = 0; i < count; ++i)
+                m_frames.Add(ReadConfluenceKfm1Keyframe(br));
+
+            count = ReadConfluenceKfm1Count(br, true);
+            if (count < 0)
+                m_keyframes = null;
+            else
+            {
+                m_keyframes = new Keyframe[count];
+                for (int i = 0; i < count; ++i)
+                    m_keyframes[i] = ReadConfluenceKfm1Keyframe(br);
+            }
+
+            m_mode = (PlayMode)br.ReadInt32();
+            m_data = (DataFormat)br.ReadInt32();
+            m_running = br.ReadBoolean();
+            m_iterations = br.ReadInt32();
+            m_skipLoops = br.ReadInt32();
+            return true;
+        }
+
+        // the smallest KFM1 keyframe: two false flags, StartRotation, TimeMS, TimeTotal, AngularVelocity, StartPosition
+        private const int CONFLUENCE_KFM1_MIN_KEYFRAME_BYTES = 1 + 1 + 16 + 4 + 4 + 12 + 12;
+
+        private static int ReadConfluenceKfm1Count(BinaryReader br, bool allowNull)
+        {
+            int count = br.ReadInt32();
+            if (allowNull && count == -1)
+                return -1;
+            long left = br.BaseStream.Length - br.BaseStream.Position;
+            if (count < 0 || count > MAX_FRAMES || (long)count * CONFLUENCE_KFM1_MIN_KEYFRAME_BYTES > left)
+                throw new InvalidDataException("bad keyframe count");
+            return count;
+        }
+
+        private static Keyframe ReadConfluenceKfm1Keyframe(BinaryReader br)
+        {
+            Keyframe k = new Keyframe();
+            if (br.ReadBoolean())
+                k.Position = ReadVector3(br);
+            if (br.ReadBoolean())
+                k.Rotation = ReadQuaternion(br);
+            k.StartRotation = ReadQuaternion(br);
+            k.TimeMS = br.ReadInt32();
+            k.TimeTotal = br.ReadInt32();
+            k.AngularVelocity = ReadVector3(br);
+            k.StartPosition = ReadVector3(br);
+            return k;
         }
 
         public KeyframeMotion(SceneObjectGroup grp, PlayMode mode, DataFormat data)
@@ -914,53 +941,18 @@ namespace OpenSim.Region.Framework.Scenes
             StopTimer();
 
             SceneObjectGroup tmp = m_group;
-            m_group = null;
 
             using (MemoryStream ms = new MemoryStream())
             {
                 if (!m_selected && tmp != null)
                     m_serializedPosition = tmp.AbsolutePosition;
 
-                // Write the explicit KFM1 format (no BinaryFormatter). bw wraps ms;
-                // we do not dispose bw so ms stays open for ToArray() below (ms is
-                // disposed by its own using).
-                BinaryWriter bw = new BinaryWriter(ms);
-                bw.Write((byte)'K');
-                bw.Write((byte)'F');
-                bw.Write((byte)'M');
-                bw.Write((byte)'1');
-                bw.Write(KFM_VERSION);
-
-                WriteVector3(bw, m_serializedPosition);
-                WriteVector3(bw, m_basePosition);
-                WriteQuaternion(bw, m_baseRotation);
-                WriteKeyframe(bw, m_currentFrame);
-
-                List<Keyframe> frames = m_frames;
-                bw.Write(frames == null ? 0 : frames.Count);
-                if (frames != null)
+                using (BinaryWriter bw = new BinaryWriter(ms))
                 {
-                    for (int i = 0; i < frames.Count; i++)
-                        WriteKeyframe(bw, frames[i]);
+                    lock (m_frames)
+                        WriteFormat1(bw);
                 }
 
-                if (m_keyframes == null)
-                    bw.Write(-1);
-                else
-                {
-                    bw.Write(m_keyframes.Length);
-                    for (int i = 0; i < m_keyframes.Length; i++)
-                        WriteKeyframe(bw, m_keyframes[i]);
-                }
-
-                bw.Write((int)m_mode);
-                bw.Write((int)m_data);
-                bw.Write(m_running);
-                bw.Write(m_iterations);
-                bw.Write(m_skipLoops);
-                bw.Flush();
-
-                m_group = tmp;
                 if (!timerWasStopped && m_running && !m_waitingCrossing)
                     StartTimer();
 
@@ -968,7 +960,88 @@ namespace OpenSim.Region.Framework.Scenes
             }
         }
 
-        // ---- KFM1 primitive (de)serialization helpers ----
+        private static bool IsFormat1(byte[] data)
+        {
+            return data.Length > m_formatMagic.Length &&
+                   data[0] == m_formatMagic[0] && data[1] == m_formatMagic[1] && data[2] == m_formatMagic[2];
+        }
+
+        private void WriteFormat1(BinaryWriter bw)
+        {
+            bw.Write(m_formatMagic);
+            bw.Write(FORMAT_VERSION);
+            WriteVector3(bw, m_serializedPosition);
+            WriteVector3(bw, m_basePosition);
+            WriteQuaternion(bw, m_baseRotation);
+            WriteKeyframe(bw, m_currentFrame);
+
+            bw.Write(m_frames.Count);
+            foreach (Keyframe k in m_frames)
+                WriteKeyframe(bw, k);
+
+            if (m_keyframes is null)
+                bw.Write(-1);
+            else
+            {
+                bw.Write(m_keyframes.Length);
+                foreach (Keyframe k in m_keyframes)
+                    WriteKeyframe(bw, k);
+            }
+
+            bw.Write((int)m_mode);
+            bw.Write((int)m_data);
+            bw.Write(m_running);
+            bw.Write(m_iterations);
+            bw.Write(m_skipLoops);
+        }
+
+        private bool ReadFormat1(byte[] data)
+        {
+            using MemoryStream ms = new MemoryStream(data, false);
+            using BinaryReader br = new BinaryReader(ms);
+
+            br.ReadBytes(m_formatMagic.Length);
+            if (br.ReadByte() != FORMAT_VERSION)
+                return false;
+
+            m_serializedPosition = ReadVector3(br);
+            m_basePosition = ReadVector3(br);
+            m_baseRotation = ReadQuaternion(br);
+            m_currentFrame = ReadKeyframe(br);
+
+            int count = ReadFrameCount(br, false);
+            m_frames = new List<Keyframe>(count);
+            for (int i = 0; i < count; ++i)
+                m_frames.Add(ReadKeyframe(br));
+
+            count = ReadFrameCount(br, true);
+            if (count < 0)
+                m_keyframes = null;
+            else
+            {
+                m_keyframes = new Keyframe[count];
+                for (int i = 0; i < count; ++i)
+                    m_keyframes[i] = ReadKeyframe(br);
+            }
+
+            m_mode = (PlayMode)br.ReadInt32();
+            m_data = (DataFormat)br.ReadInt32();
+            m_running = br.ReadBoolean();
+            m_iterations = br.ReadInt32();
+            m_skipLoops = br.ReadInt32();
+            return true;
+        }
+
+        private static int ReadFrameCount(BinaryReader br, bool allowNull)
+        {
+            int count = br.ReadInt32();
+            if (allowNull && count == -1)
+                return -1;
+            long left = br.BaseStream.Length - br.BaseStream.Position;
+            if (count < 0 || count > MAX_FRAMES || (long)count * MIN_KEYFRAME_BYTES > left)
+                throw new InvalidDataException("bad keyframe count");
+            return count;
+        }
 
         private static void WriteVector3(BinaryWriter bw, Vector3 v)
         {
@@ -979,10 +1052,7 @@ namespace OpenSim.Region.Framework.Scenes
 
         private static Vector3 ReadVector3(BinaryReader br)
         {
-            float x = br.ReadSingle();
-            float y = br.ReadSingle();
-            float z = br.ReadSingle();
-            return new Vector3(x, y, z);
+            return new Vector3(br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
         }
 
         private static void WriteQuaternion(BinaryWriter bw, Quaternion q)
@@ -995,43 +1065,197 @@ namespace OpenSim.Region.Framework.Scenes
 
         private static Quaternion ReadQuaternion(BinaryReader br)
         {
-            float x = br.ReadSingle();
-            float y = br.ReadSingle();
-            float z = br.ReadSingle();
-            float w = br.ReadSingle();
-            return new Quaternion(x, y, z, w);
+            return new Quaternion(br.ReadSingle(), br.ReadSingle(), br.ReadSingle(), br.ReadSingle());
         }
 
-        private static void WriteKeyframe(BinaryWriter bw, Keyframe kf)
+        private static void WriteKeyframe(BinaryWriter bw, Keyframe k)
         {
-            bw.Write(kf.Position.HasValue);
-            if (kf.Position.HasValue)
-                WriteVector3(bw, kf.Position.Value);
-
-            bw.Write(kf.Rotation.HasValue);
-            if (kf.Rotation.HasValue)
-                WriteQuaternion(bw, kf.Rotation.Value);
-
-            WriteQuaternion(bw, kf.StartRotation);
-            bw.Write(kf.TimeMS);
-            bw.Write(kf.TimeTotal);
-            WriteVector3(bw, kf.AngularVelocity);
-            WriteVector3(bw, kf.StartPosition);
+            byte flags = 0;
+            if (k.Position.HasValue)
+                flags |= 1;
+            if (k.Rotation.HasValue)
+                flags |= 2;
+            bw.Write(flags);
+            if (k.Position.HasValue)
+                WriteVector3(bw, k.Position.Value);
+            if (k.Rotation.HasValue)
+                WriteQuaternion(bw, k.Rotation.Value);
+            WriteQuaternion(bw, k.StartRotation);
+            bw.Write(k.TimeMS);
+            bw.Write(k.TimeTotal);
+            WriteVector3(bw, k.AngularVelocity);
+            WriteVector3(bw, k.StartPosition);
         }
 
         private static Keyframe ReadKeyframe(BinaryReader br)
         {
-            Keyframe kf = new Keyframe();
-            if (br.ReadBoolean())
-                kf.Position = ReadVector3(br);
-            if (br.ReadBoolean())
-                kf.Rotation = ReadQuaternion(br);
-            kf.StartRotation = ReadQuaternion(br);
-            kf.TimeMS = br.ReadInt32();
-            kf.TimeTotal = br.ReadInt32();
-            kf.AngularVelocity = ReadVector3(br);
-            kf.StartPosition = ReadVector3(br);
-            return kf;
+            Keyframe k = new Keyframe();
+            byte flags = br.ReadByte();
+            if ((flags & ~3) != 0)
+                throw new InvalidDataException("bad keyframe flags");
+            if ((flags & 1) != 0)
+                k.Position = ReadVector3(br);
+            if ((flags & 2) != 0)
+                k.Rotation = ReadQuaternion(br);
+            k.StartRotation = ReadQuaternion(br);
+            k.TimeMS = br.ReadInt32();
+            k.TimeTotal = br.ReadInt32();
+            k.AngularVelocity = ReadVector3(br);
+            k.StartPosition = ReadVector3(br);
+            return k;
+        }
+
+        // Reads data written by the old BinaryFormatter based Serialize().
+        // Uses NrbfReader, so nothing named in the payload is ever instantiated.
+        private bool ReadLegacyNrbf(byte[] data)
+        {
+            if (!NrbfReader.TryRead(data, out NrbfPayload p))
+                return false;
+            if (p.Root is not NrbfObject root || root.TypeName != NRBF_TYPENAME)
+                return false;
+
+            if (!NrbfVector3(p, root.Get("m_serializedPosition"), out m_serializedPosition) ||
+                !NrbfVector3(p, root.Get("m_basePosition"), out m_basePosition) ||
+                !NrbfQuaternion(p, root.Get("m_baseRotation"), out m_baseRotation) ||
+                !NrbfKeyframe(p, root.Get("m_currentFrame"), out m_currentFrame))
+                return false;
+
+            m_frames = new List<Keyframe>();
+            object frames = p.Resolve(root.Get("m_frames"));
+            if (frames is NrbfObject list)
+            {
+                if (p.Resolve(list.Get("_size")) is not int size || size < 0 || size > MAX_FRAMES)
+                    return false;
+                if (size > 0)
+                {
+                    if (p.Resolve(list.Get("_items")) is not object[] items || items.Length < size)
+                        return false;
+                    for (int i = 0; i < size; ++i)
+                    {
+                        if (!NrbfKeyframe(p, items[i], out Keyframe k))
+                            return false;
+                        m_frames.Add(k);
+                    }
+                }
+            }
+            else if (frames is not null)
+                return false;
+
+            object keyframes = p.Resolve(root.Get("m_keyframes"));
+            if (keyframes is null)
+                m_keyframes = null;
+            else if (keyframes is object[] karr && karr.Length <= MAX_FRAMES)
+            {
+                m_keyframes = new Keyframe[karr.Length];
+                for (int i = 0; i < karr.Length; ++i)
+                {
+                    if (!NrbfKeyframe(p, karr[i], out m_keyframes[i]))
+                        return false;
+                }
+            }
+            else
+                return false;
+
+            if (!NrbfInt(p, root.Get("m_mode"), out int mode) || !NrbfInt(p, root.Get("m_data"), out int fmt))
+                return false;
+            m_mode = (PlayMode)mode;
+            m_data = (DataFormat)fmt;
+
+            if (p.Resolve(root.Get("m_running")) is not bool running ||
+                p.Resolve(root.Get("m_iterations")) is not int iterations ||
+                p.Resolve(root.Get("m_skipLoops")) is not int skipLoops)
+                return false;
+            m_running = running;
+            m_iterations = iterations;
+            m_skipLoops = skipLoops;
+            return true;
+        }
+
+        // enums are stored either as a primitive or as an object with a value__ member
+        private static bool NrbfInt(NrbfPayload p, object v, out int value)
+        {
+            v = p.Resolve(v);
+            if (v is NrbfObject o)
+                v = p.Resolve(o.Get("value__"));
+            if (v is int i)
+            {
+                value = i;
+                return true;
+            }
+            value = 0;
+            return false;
+        }
+
+        private static bool NrbfVector3(NrbfPayload p, object v, out Vector3 value)
+        {
+            value = Vector3.Zero;
+            if (p.Resolve(v) is not NrbfObject o)
+                return false;
+            if (o.Get("X") is not float x || o.Get("Y") is not float y || o.Get("Z") is not float z)
+                return false;
+            value = new Vector3(x, y, z);
+            return true;
+        }
+
+        private static bool NrbfQuaternion(NrbfPayload p, object v, out Quaternion value)
+        {
+            value = Quaternion.Identity;
+            if (p.Resolve(v) is not NrbfObject o)
+                return false;
+            if (o.Get("X") is not float x || o.Get("Y") is not float y ||
+                o.Get("Z") is not float z || o.Get("W") is not float w)
+                return false;
+            value = new Quaternion(x, y, z, w);
+            return true;
+        }
+
+        // Nullable<T> fields are stored as null, as the boxed value, or as hasValue/value members
+        private static object NrbfNullable(NrbfPayload p, object v)
+        {
+            v = p.Resolve(v);
+            if (v is NrbfObject o && o.TypeName.StartsWith("System.Nullable`1", StringComparison.Ordinal))
+                return o.Get("hasValue") is true ? p.Resolve(o.Get("value")) : null;
+            return v;
+        }
+
+        private static bool NrbfKeyframe(NrbfPayload p, object v, out Keyframe k)
+        {
+            k = new Keyframe();
+            if (p.Resolve(v) is not NrbfObject o)
+                return false;
+
+            object pos = NrbfNullable(p, o.Get("Position"));
+            if (pos is not null)
+            {
+                if (!NrbfVector3(p, pos, out Vector3 position))
+                    return false;
+                k.Position = position;
+            }
+
+            object rot = NrbfNullable(p, o.Get("Rotation"));
+            if (rot is not null)
+            {
+                if (!NrbfQuaternion(p, rot, out Quaternion rotation))
+                    return false;
+                k.Rotation = rotation;
+            }
+
+            if (!NrbfQuaternion(p, o.Get("StartRotation"), out k.StartRotation) ||
+                !NrbfVector3(p, o.Get("AngularVelocity"), out k.AngularVelocity) ||
+                !NrbfVector3(p, o.Get("StartPosition"), out k.StartPosition))
+                return false;
+            if (o.Get("TimeMS") is not int timeMS || o.Get("TimeTotal") is not int timeTotal)
+                return false;
+            k.TimeMS = timeMS;
+            k.TimeTotal = timeTotal;
+            return true;
+        }
+
+        // Structural checks only. Values are otherwise accepted exactly as before, since
+        // llSetKeyframedMotion itself accepts any data format and frame times.
+        private bool IsValid()
+        {
+            return m_mode >= PlayMode.Forward && m_mode <= PlayMode.PingPong && m_frames is not null;
         }
 
         public void StartCrossingCheck()

@@ -1260,12 +1260,12 @@ namespace OpenSim.Region.ScriptEngine.Yengine
         // Return exception's short type name, eg, NullReferenceException, ScriptThrownException, etc.
         public static string xmrExceptionTypeName(Exception ex)
         {
-            return ex.GetType().Name;
+            return ex is ScriptRestoredException sre ? sre.OriginalTypeName : ex.GetType().Name;
         }
 
         public static string yExceptionTypeName(Exception ex)
         {
-            return ex.GetType().Name;
+            return xmrExceptionTypeName(ex);
         }
 
         // internal use only: converts any IL addresses in script-defined methods to source location equivalent
@@ -1462,11 +1462,14 @@ namespace OpenSim.Region.ScriptEngine.Yengine
             DELEGATE,
             SDTCLOBJ,
             SYSCHAR,
-            SYSERIAL,   // legacy BinaryFormatter blob - REFUSED on read (never deserialized)
-            THROWNEX,   // legacy BinaryFormatter blob - REFUSED on read (never deserialized)
-            THROWNEX2,  // safe ScriptThrownException: only the (separately-sent) thrown value
-            SYSUNSUP    // marker for a system type we refuse to serialize without BinaryFormatter
+            SYSERIAL,   // legacy: BinaryFormatter blob. Read only, decoded without BinaryFormatter
+            THROWNEX,   // legacy: BinaryFormatter blob. Read only, decoded without BinaryFormatter
+            SYSEXCEPT,  // exception: type name, message, stack trace
+            THROWNEX2   // ScriptThrownException: message, stack trace, then the thrown value
         }
+
+        // limit for legacy blobs and strings read from untrusted script state
+        private const int MAX_LEGACY_BLOB = 1024 * 1024;
 
         /**
          * @brief Write state out to a stream.
@@ -1696,24 +1699,23 @@ namespace OpenSim.Region.ScriptEngine.Yengine
             }
             else if(graph is ScriptThrownException ScriptThrownExceptiongraph)
             {
-                // No BinaryFormatter. The only field that matters is the thrown LSL
-                // value, which is sent explicitly (and recursively) right after the
-                // opcode. The base Exception message/stack is not used by scripts
-                // (xmrExceptionThrownValue() returns 'thrown'), so it is dropped.
                 mow.Write((byte)Ser.THROWNEX2);
+                mow.Write(ScriptThrownExceptiongraph.Message ?? string.Empty);
+                mow.Write(ScriptThrownExceptiongraph.StackTrace ?? string.Empty);
                 SendObjValue(ScriptThrownExceptiongraph.thrown);
+            }
+            else if(graph is Exception exceptiongraph)
+            {
+                mow.Write((byte)Ser.SYSEXCEPT);
+                mow.Write(xmrExceptionTypeName(exceptiongraph));
+                mow.Write(exceptiongraph.Message ?? string.Empty);
+                mow.Write(exceptiongraph.StackTrace ?? string.Empty);
             }
             else
             {
-                // No BinaryFormatter. Every system type the VM can normally hold
-                // (bool/char/int/float/double/string plus all LSL/XMR types) is
-                // already handled by an explicit opcode above. Anything reaching
-                // here is an unsupported type: emit a refusal marker so the SAVE
-                // still succeeds, but on restore the value cannot be reconstructed
-                // and the script restarts clean rather than us ever deserializing
-                // arbitrary bytes. Reference idents stay consistent because the
-                // object was already registered in migrateOutObjects above.
-                mow.Write((byte)Ser.SYSUNSUP);
+                // BinaryFormatter used to be the fallback here. It is unsafe to read back
+                // (state comes from untrusted object XML), so unknown types are not saved.
+                throw new NotSupportedException("YEngine: cannot save script value of type " + graph.GetType().FullName);
             }
         }
 
@@ -1974,31 +1976,91 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                     clobj.Restore(this, this.RecvObjValue);
                     return clobj;
 
+                // Legacy BinaryFormatter blobs. Never given to BinaryFormatter: script state
+                // arrives in object XML from other regions, hypergrid visitors and OARs, and
+                // BinaryFormatter would instantiate whatever types the blob names.
+                // Only exceptions were ever stored this way, so decode just their text.
                 case Ser.SYSERIAL:
+                {
+                    byte[] rawBytes = ReadLegacyBlob(mir);
+                    if(!TryDecodeLegacyException(rawBytes, out string typeName, out string message, out string stack))
+                        throw new Exception("unsupported legacy serialized value in script state");
+                    Exception graph = new ScriptRestoredException(ShortTypeName(typeName), message, stack);
+                    this.migrateInObjects.Add(ident, graph);
+                    return graph;
+                }
+
                 case Ser.THROWNEX:
-                case Ser.SYSUNSUP:
-                    // Legacy BinaryFormatter opcodes (SYSERIAL/THROWNEX) and the
-                    // unsupported-type marker (SYSUNSUP) are never deserialized.
-                    // Aborting here is caught by LoadScriptState, which resets the
-                    // script to its default state and posts state_entry - i.e. the
-                    // script restarts clean rather than us deserializing arbitrary,
-                    // possibly foreign, bytes. This is the whole point of the change.
-                    throw new Exception("YEngine migration: refusing legacy/unsupported BinaryFormatter value (script will restart clean)");
+                {
+                    byte[] rawBytes = ReadLegacyBlob(mir);
+                    if(!TryDecodeLegacyException(rawBytes, out _, out string message, out string stack))
+                        throw new Exception("unsupported legacy thrown exception in script state");
+                    ScriptThrownException graph = ScriptThrownException.Restore(message, stack);
+                    this.migrateInObjects.Add(ident, graph);
+                    graph.thrown = RecvObjValue();
+                    return graph;
+                }
+
+                case Ser.SYSEXCEPT:
+                {
+                    string typeName = mir.ReadString();
+                    string message = mir.ReadString();
+                    string stack = mir.ReadString();
+                    Exception graph = new ScriptRestoredException(typeName, message, stack);
+                    this.migrateInObjects.Add(ident, graph);
+                    return graph;
+                }
 
                 case Ser.THROWNEX2:
                 {
-                    // Reconstruct the exception wrapper, register it BEFORE reading
-                    // the thrown value so reference idents match the writer, then
-                    // fill in the (separately-encoded) thrown LSL value.
-                    ScriptThrownException ste = (ScriptThrownException)ScriptThrownException.Wrap(0);
-                    this.migrateInObjects.Add(ident, ste);
-                    ste.thrown = RecvObjValue();
-                    return ste;
+                    string message = mir.ReadString();
+                    string stack = mir.ReadString();
+                    ScriptThrownException graph = ScriptThrownException.Restore(message, stack);
+                    this.migrateInObjects.Add(ident, graph);
+                    graph.thrown = RecvObjValue();
+                    return graph;
                 }
 
                 default:
                     throw new Exception("bad stream code " + code.ToString());
             }
+        }
+
+        private static byte[] ReadLegacyBlob(BinaryReader mir)
+        {
+            int rawLength = mir.ReadInt32();
+            Stream s = mir.BaseStream;
+            if(rawLength < 0 || rawLength > MAX_LEGACY_BLOB || (s.CanSeek && rawLength > s.Length - s.Position))
+                throw new Exception("bad legacy blob length in script state");
+            byte[] rawBytes = mir.ReadBytes(rawLength);
+            if(rawBytes.Length != rawLength)
+                throw new EndOfStreamException();
+            return rawBytes;
+        }
+
+        /**
+         * @brief Get the text of a System.Exception that was saved by BinaryFormatter,
+         *        without using BinaryFormatter. Nothing in the blob is instantiated.
+         */
+        public static bool TryDecodeLegacyException(byte[] data, out string typeName, out string message, out string stackTrace)
+        {
+            typeName = message = stackTrace = null;
+            if(!global::OpenSim.Framework.NrbfReader.TryRead(data, out global::OpenSim.Framework.NrbfPayload p) ||
+                    p.Root is not global::OpenSim.Framework.NrbfObject root)
+                return false;
+            // System.Exception's ISerializable data always carries ClassName and Message
+            if(p.Get(root, "ClassName") is not string className)
+                return false;
+            typeName = className;
+            message = p.Get(root, "Message") as string ?? string.Empty;
+            stackTrace = p.Get(root, "StackTraceString") as string ?? string.Empty;
+            return true;
+        }
+
+        private static string ShortTypeName(string fullName)
+        {
+            int i = fullName.LastIndexOfAny(new char[] { '.', '+' });
+            return i < 0 ? fullName : fullName.Substring(i + 1);
         }
 
         // wrapper around list object arrays to make sure they are always object types for migration purposes

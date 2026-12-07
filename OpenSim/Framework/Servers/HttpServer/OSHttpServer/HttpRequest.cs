@@ -283,7 +283,6 @@ namespace OSHttpServer
             get
             {
                 m_remoteIPEndPoint ??= m_context.LocalIPEndPoint;
-
                 return m_remoteIPEndPoint;
             }
             set
