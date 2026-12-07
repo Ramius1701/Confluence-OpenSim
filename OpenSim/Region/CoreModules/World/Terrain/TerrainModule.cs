@@ -482,7 +482,7 @@ namespace OpenSim.Region.CoreModules.World.Terrain
         {
             foreach(KeyValuePair<string, ITerrainLoader> loader in m_loaders)
             {
-                if (filename.EndsWith(loader.Key))
+                if (filename.EndsWith(loader.Key, StringComparison.Ordinal))
                 {
                     lock(m_scene)
                     {
@@ -512,7 +512,7 @@ namespace OpenSim.Region.CoreModules.World.Terrain
         {
             foreach (KeyValuePair<string, ITerrainLoader> loader in m_loaders)
             {
-                if (filename.EndsWith(loader.Key))
+                if (filename.EndsWith(loader.Key, StringComparison.Ordinal))
                 {
                     lock (m_scene)
                     {

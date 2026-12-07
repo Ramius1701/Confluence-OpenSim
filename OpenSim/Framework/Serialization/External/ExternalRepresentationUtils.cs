@@ -90,6 +90,15 @@ namespace OpenSim.Framework.Serialization.External
 
             while (xtr.NodeType != XmlNodeType.EndElement)
             {
+                if (xtr.EOF)
+                {
+                    m_log.Debug("[ExternalRepresentationUtils]: Aborting ExecuteReadProcessors due to unexpected end of XML");
+                    errors = true;
+                    break;
+                }
+
+                int depth = xtr.Depth;
+
                 // m_log.DebugFormat("[ExternalRepresentationUtils]: Processing node: {0}", nodeName);
 
                 if (processors.TryGetValue(xtr.Name, out Action<NodeType, XmlReader> p))
@@ -117,7 +126,12 @@ namespace OpenSim.Framework.Serialization.External
                             break;
                         }
 
-                        if (xtr.NodeType == XmlNodeType.EndElement)
+                        // The processor may have failed anywhere: inside the element, on its end tag, or after
+                        // it. Go on with the node after the element, but never past the end tag of the element
+                        // that contains it, which is at a lower depth.
+                        while (!xtr.EOF && xtr.Depth > depth)
+                            xtr.Read();
+                        if (xtr.NodeType == XmlNodeType.EndElement && xtr.Depth == depth)
                             xtr.Read();
                     }
                 }

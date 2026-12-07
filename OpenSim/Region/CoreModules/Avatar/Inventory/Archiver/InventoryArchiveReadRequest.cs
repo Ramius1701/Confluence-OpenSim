@@ -214,11 +214,11 @@ namespace OpenSim.Region.CoreModules.Avatar.Inventory.Archiver
                     {
                         LoadControlFile(data);
                     }
-                    else if (filePath.StartsWith(ArchiveConstants.ASSETS_PATH))
+                    else if (filePath.StartsWith(ArchiveConstants.ASSETS_PATH, StringComparison.Ordinal))
                     {
                         LoadAssetFile(filePath, data);
                     }
-                    else if (filePath.StartsWith(ArchiveConstants.INVENTORY_PATH))
+                    else if (filePath.StartsWith(ArchiveConstants.INVENTORY_PATH, StringComparison.Ordinal))
                     {
                         LoadInventoryFile(filePath, entryType, data);
                     }

@@ -402,7 +402,10 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                 }
 
                 //m_RunOnePhase = "done running";
-                m_CPUTime +=  Util.GetTimeStampMS() - m_SliceStart;
+                double sliceMS = Util.GetTimeStampMS() - m_SliceStart;
+                m_CPUTime += sliceMS;
+                // the region's script time statistic; finished events are counted in HandleNewIState
+                m_Engine.World?.AddScriptExecutionTime((long)(sliceMS * System.Diagnostics.Stopwatch.Frequency / 1000.0));
 
                 // Maybe it puqued.
                 if (e is not null)

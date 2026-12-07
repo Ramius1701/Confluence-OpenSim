@@ -2237,7 +2237,9 @@ namespace OpenSim.Region.Framework.Scenes
                     {
                         if (PhysActor != null)
                         {
-                            ParentGroup.Scene.RemovePhysicalPrim(1);
+                            // only a physical actor is in the scene's physical prim count
+                            if (PhysActor.IsPhysical)
+                                ParentGroup.Scene.RemovePhysicalPrim(1);
                             RemoveFromPhysics();
 //                            Stop();
                         }
@@ -5288,7 +5290,9 @@ namespace OpenSim.Region.Framework.Scenes
                         if (pa != null)
                         {
                             pa.SetMaterial(Material);
-                            DoPhysicsPropertyUpdate(UsePhysics, true);
+                            // AddToPhysics already did the new-actor work (physical count, events, link); a second
+                            // pass as new would count a physical part twice, so only sync phantom and volume detect.
+                            DoPhysicsPropertyUpdate(UsePhysics, false);
                         }
                     }
                     else // it already has a physical representation

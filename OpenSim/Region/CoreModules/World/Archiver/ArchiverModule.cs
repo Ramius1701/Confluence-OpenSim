@@ -141,7 +141,10 @@ namespace OpenSim.Region.CoreModules.World.Archiver
             Vector3 boundingOrigin = new Vector3(0f, 0f, Constants.MinSimulationHeight);
             Vector3 boundingSize = new Vector3(Scene.RegionInfo.RegionSizeX, Scene.RegionInfo.RegionSizeY, Constants.MaxSimulationHeight - Constants.MinSimulationHeight);
             bool debug = false;
-            
+            // Set by an option whose value does not parse. The load then stops, as it does for an unknown --default-user,
+            // instead of going on with that option's default.
+            bool badOption = false;
+
             OptionSet options = new OptionSet();
             options.Add("m|merge", delegate(string v) { mergeOar = (v != null); });
             options.Add("mergeReplaceObjects", delegate (string v) { mergeReplaceObjects = (v != null); });
@@ -165,6 +168,7 @@ namespace OpenSim.Region.CoreModules.World.Archiver
                 }
                 catch
                 {
+                    badOption = true;
                     m_log.ErrorFormat("[ARCHIVER MODULE] failure parsing displacement");
                     m_log.ErrorFormat("[ARCHIVER MODULE]    Must be represented as vector3: --displacement \"<128,128,0>\"");
                     return;
@@ -178,6 +182,7 @@ namespace OpenSim.Region.CoreModules.World.Archiver
                 }
                 catch
                 {
+                    badOption = true;
                     m_log.ErrorFormat("[ARCHIVER MODULE] failure parsing rotation");
                     m_log.ErrorFormat("[ARCHIVER MODULE]    Must be an angle in degrees between -360 and +360: --rotation 45");
                     return;
@@ -194,6 +199,7 @@ namespace OpenSim.Region.CoreModules.World.Archiver
                 }
                 catch
                 {
+                    badOption = true;
                     m_log.ErrorFormat("[ARCHIVER MODULE] failure parsing rotation displacement");
                     m_log.ErrorFormat("[ARCHIVER MODULE]    Must be represented as vector3: --rotation-center \"<128,128,0>\"");
                     return;
@@ -207,6 +213,7 @@ namespace OpenSim.Region.CoreModules.World.Archiver
                 }
                 catch
                 {
+                    badOption = true;
                     m_log.ErrorFormat("[ARCHIVER MODULE] failure parsing bounding cube origin");
                     m_log.ErrorFormat("[ARCHIVER MODULE]    Must be represented as vector3: --bounding-origin \"<128,128,0>\"");
                     return;
@@ -220,6 +227,7 @@ namespace OpenSim.Region.CoreModules.World.Archiver
                 }
                 catch
                 {
+                    badOption = true;
                     m_log.ErrorFormat("[ARCHIVER MODULE] failure parsing bounding cube size");
                     m_log.ErrorFormat("[ARCHIVER MODULE]    Must be represented as a positive vector3: --bounding-size \"<256,256,4096>\"");
                     return;
@@ -238,6 +246,8 @@ namespace OpenSim.Region.CoreModules.World.Archiver
             */
 
             List<string> mainParams = options.Parse(cmdparams);
+            if (badOption)
+                return;
 
 //            m_log.DebugFormat("MERGE OAR IS [{0}]", mergeOar);
 //
