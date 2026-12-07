@@ -30,6 +30,8 @@
     <!-- and OpenJPEG's, which the vector renderer encodes dynamic textures with, under the name libomv imports
          (OpenSim maps that name to the lib64 file at start) -->
     <None Include="..\..\bin\lib64\openjpeg-dotnet-x86_64.dll" Link="openjpeg-dotnet.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- and ubODE's, for the stored Disable Physics test (UbOdeStoredDisablePhysicsTests) -->
+    <None Include="..\..\bin\lib64\ubode.dll" Link="ubode.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Tests of Tranquillity modules Confluence does not have: its SkiaSharp/CoreJ2K VectorRender (Confluence's renders

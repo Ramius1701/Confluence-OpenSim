@@ -510,7 +510,8 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 }
             }
 
-            m_frameWorkScene.PhysicsEnabled = true;
+            // [Confluence] Tranquillity #599: m_frameWorkScene.PhysicsEnabled stays as the scene set it from the
+            // region's stored DisablePhysics; setting it here undid a stored disable at every start.
         }
 
         private static float ConfigFloat(IConfig config, string key, float fallback, float min, float max)
