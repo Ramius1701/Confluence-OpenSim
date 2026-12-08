@@ -30265,3 +30265,25 @@ for a PBR material on many faces, EnsureRoom refusing writes that fit, empty dat
 upstream PR #85) - live-relevant. #605 (Jolt vehicle turn friction, 601 lines, applies clean), #607 (InWorldz vehicle
 crashes, 150 lines, 4 JoltPrim hunks fail), #556 with #564 #579 (crossing sample age, 26 failed hunks, adds three optional
 sim-to-sim object fields): Jolt-side, Jolt is off on the live grid.
+Restarts 12-07: Robust 11:04, the 7 running regions relaunched 11:07-11:14 (rolling), so the 12-07 code is live.
+## Donor check and four steps (2026-12-08)
+d5eaa46d7d merges opensim-master 466e230924. Security: BinaryFormatter no longer reads object data (KeyframeMotion,
+YEngine script state, Flotsam cache) that can arrive from crossings, hypergrid visitors and OARs, and the runtime configs
+turn EnableUnsafeBinaryFormatterSerialization off. We already had our own safe formats from 3ec6c7d209 (08-08); now:
+- KeyframeMotion writes upstream's format 1 and reads it, the old BinaryFormatter data (through NrbfReader, which ours
+  refused) and our KFM1, which prims saved here since August hold (KeyframeMotionFormatTests).
+- YEngine takes upstream's opcodes; ours were numbered differently, so a saved state holding a caught script exception
+  in a variable restarts clean. Our refusal of Type.GetType on type names from the state stream is kept (upstream still
+  resolves them: an upstream candidate).
+- Flotsam takes upstream's cache format whole; our XML cache files (assetcache/format2) are no longer read and the cache
+  refills from Robust. The format2 folder is left on disk.
+- Vector Render keeps our redirect-checking URL filter and adds upstream's http(s)-only check. The ReadExactly sweep
+  conflicts keep our non-throwing ReadAtLeast (4afdc2256c). bin/prebuild.dll rebuilt from the merged source.
+d581ad53b9: Tranquillity #599 as merged (12-07) also covers ubODE and BulletSim: both set PhysicsEnabled back to true in
+RegionLoaded, so a region's stored "Disable Physics" was lost at every start. Same in opensim-master.
+44ca4d9919: #621 #623-#629 #631-#640 (OAR/IAR loading, scene fixes, script stats, PGSQL/SQLite stores, Jolt unit
+quaternions, Experience attachments). Upstream has the same code for #627 (a parcel's LandObject left on OnFrame per OAR
+load), #631 (a child part move dropped its terse update) and #639 (login over a child agent of an earlier session).
+Held: #641 (AIS rework, 1131 lines) needs Tranquillity's AIS module (#207, Sept, not ported here) and adds inventory and
+RegionStore columns. Open PRs #642-#665 sized; #654 (llReturnObjects, 620 lines), #656 (llTransferOwnership, 223), #658
+(object mail across simulators, 353, new table) and #659 (friends status queue, 752) are the large ones.
