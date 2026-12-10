@@ -841,7 +841,7 @@ namespace OpenSim.Region.OptionalModules.World.MoneyModule
 
             // Validate that the object exists in the scene the user is in
             SceneObjectPart part = s.GetSceneObjectPart(localID);
-            if(!part.IsRoot) // silent ignore non root parts
+            if(part != null && !part.IsRoot) // silent ignore non root parts
                 return;
 
             if (part == null || part.ParentGroup == null || part.ParentGroup.IsDeleted)

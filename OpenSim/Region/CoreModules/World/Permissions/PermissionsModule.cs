@@ -1307,7 +1307,7 @@ namespace OpenSim.Region.CoreModules.World.Permissions
             if (sp.IsGod)
                 return true;
 
-            if (IsFriendWithPerms(sog.UUID, sog.OwnerID))
+            if (IsFriendWithPerms(sp.UUID, sog.OwnerID))
                 return true;
 
             if (sog.GroupID.IsNotZero())
@@ -1346,7 +1346,7 @@ namespace OpenSim.Region.CoreModules.World.Permissions
             if (IsAdministrator(userID))
                 return true;
 
-            if (IsFriendWithPerms(objectID, sog.OwnerID))
+            if (IsFriendWithPerms(userID, sog.OwnerID))
                 return true;
 
             if (sog.GroupID.IsNotZero())
@@ -2018,8 +2018,10 @@ namespace OpenSim.Region.CoreModules.World.Permissions
 
             if((sog.EffectiveOwnerPerms & (uint)PermissionMask.Transfer) == 0)
                 return false;
- 
-            if (IsFriendWithPerms(sog.UUID, sog.OwnerID))
+
+            // A friend with the owner's modify grant may take a transferable object, as in Second Life. The taken copy
+            // gets the next owner permissions (InventoryAccessModule.AddPermissions).
+            if (IsFriendWithPerms(sp.UUID, sog.OwnerID))
                 return true;
 
             if (sog.GroupID.IsNotZero())

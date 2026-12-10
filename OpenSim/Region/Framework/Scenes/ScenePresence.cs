@@ -2494,7 +2494,8 @@ namespace OpenSim.Region.Framework.Scenes
                 {
                     foreach (ScenePresence p in allpresences)
                     {
-                        if (p == this)
+                        // closed since the list was taken: a logout while this avatar arrives
+                        if (p == this || p.IsDeleted)
                             continue;
 
                         if (ParcelHideThisAvatar && currentParcelUUID.NotEqual(p.currentParcelUUID) && !p.IsViewerUIGod)
@@ -3047,12 +3048,17 @@ namespace OpenSim.Region.Framework.Scenes
             // from this location from time to time.
             CameraPosition = agentData.CameraCenter;
 
-            CameraAtAxis = agentData.CameraAtAxis;
-            CameraAtAxis.Normalize();
-            CameraLeftAxis = agentData.CameraLeftAxis;
-            CameraLeftAxis.Normalize();
-            CameraUpAxis = agentData.CameraUpAxis;
-            CameraUpAxis.Normalize();
+            // Normalise a local copy of each axis and store it: Normalize() called on a property only changes the
+            // copy its getter returns.
+            Vector3 atAxis = agentData.CameraAtAxis;
+            atAxis.Normalize();
+            CameraAtAxis = atAxis;
+            Vector3 leftAxis = agentData.CameraLeftAxis;
+            leftAxis.Normalize();
+            CameraLeftAxis = leftAxis;
+            Vector3 upAxis = agentData.CameraUpAxis;
+            upAxis.Normalize();
+            CameraUpAxis = upAxis;
 
             CameraRotation = Util.Axes2Rot(CameraAtAxis, CameraLeftAxis, CameraUpAxis);
 
@@ -4540,7 +4546,15 @@ namespace OpenSim.Region.Framework.Scenes
 
         public void SendAppearanceToAgentNF(ScenePresence avatar)
         {
-            avatar.ControllingClient.SendAppearance(UUID, Appearance.VisualParams, Appearance.Texture.GetBakesBytes(), Appearance.AvatarPreferencesHoverZ);
+            // [Confluence] Tranquillity #695: either avatar can be closed on another thread while this runs (a logout
+            // during an arrival): Dispose clears the recipient's ControllingClient and this one's Appearance. Read each
+            // once, and send nothing when either is gone.
+            IClientAPI recipient = avatar.ControllingClient;
+            AvatarAppearance appearance = Appearance;
+            if (recipient is null || appearance is null)
+                return;
+
+            recipient.SendAppearance(UUID, appearance.VisualParams, appearance.Texture.GetBakesBytes(), appearance.AvatarPreferencesHoverZ);
         }
 
         public void SendAnimPackToAgent(ScenePresence p)
@@ -4574,7 +4588,8 @@ namespace OpenSim.Region.Framework.Scenes
 
         public void SendAnimPackToAgentNF(ScenePresence p, UUID[] animations, int[] seqs, UUID[] objectIDs)
         {
-            p.ControllingClient.SendAnimations(animations, seqs, ControllingClient.AgentId, objectIDs);
+            // the recipient may have been closed since the caller found it (see SendAppearanceToAgentNF)
+            p.ControllingClient?.SendAnimations(animations, seqs, UUID, objectIDs);
         }
 
         public void SendAnimPack(UUID[] animations, int[] seqs, UUID[] objectIDs)

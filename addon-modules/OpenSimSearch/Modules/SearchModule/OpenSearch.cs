@@ -144,6 +144,12 @@ namespace OpenSimSearch.Modules.OpenSearch
             client.OnMapItemRequest += HandleMapItemRequest;
         }
 
+        /// <summary>
+        /// A reply member as text. The XML-RPC parser reads an empty string member as null, so a null member is an
+        /// empty string here rather than a NullReferenceException that fails the whole reply.
+        /// </summary>
+        private static string Text(object value) => value?.ToString() ?? string.Empty;
+
         //
         // Make external XMLRPC request
         //
@@ -247,7 +253,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
             if (!Convert.ToBoolean(result["success"]))
             {
-                remoteClient.SendAgentAlertMessage(result["errorMessage"].ToString(), false);
+                remoteClient.SendAgentAlertMessage(Text(result["errorMessage"]), false);
                 return;
             }
 
@@ -265,8 +271,8 @@ namespace OpenSimSearch.Modules.OpenSearch
 
                 data[i] = new DirPlacesReplyData
                 {
-                    parcelID = new UUID(d["parcel_id"].ToString()),
-                    name = d["name"].ToString(),
+                    parcelID = new UUID(Text(d["parcel_id"])),
+                    name = Text(d["name"]),
                     forSale = Convert.ToBoolean(d["for_sale"]),
                     auction = Convert.ToBoolean(d["auction"]),
                     dwell = Convert.ToSingle(d["dwell"])
@@ -290,7 +296,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
             if (!Convert.ToBoolean(result["success"]))
             {
-                remoteClient.SendAgentAlertMessage(result["errorMessage"].ToString(), false);
+                remoteClient.SendAgentAlertMessage(Text(result["errorMessage"]), false);
                 return;
             }
 
@@ -308,8 +314,8 @@ namespace OpenSimSearch.Modules.OpenSearch
 
                 data[i] = new DirPopularReplyData
                 {
-                    parcelID = new UUID(d["parcel_id"].ToString()),
-                    name = d["name"].ToString(),
+                    parcelID = new UUID(Text(d["parcel_id"])),
+                    name = Text(d["name"]),
                     dwell = Convert.ToSingle(d["dwell"])
                 };
 
@@ -337,7 +343,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
             if (!Convert.ToBoolean(result["success"]))
             {
-                remoteClient.SendAgentAlertMessage(result["errorMessage"].ToString(), false);
+                remoteClient.SendAgentAlertMessage(Text(result["errorMessage"]), false);
                 return;
             }
 
@@ -369,8 +375,8 @@ namespace OpenSimSearch.Modules.OpenSearch
 
                 data[i] = new DirLandReplyData
                 {
-                    parcelID = new UUID(d["parcel_id"].ToString()),
-                    name = d["name"].ToString(),
+                    parcelID = new UUID(Text(d["parcel_id"])),
+                    name = Text(d["name"]),
                     auction = Convert.ToBoolean(d["auction"]),
                     forSale = Convert.ToBoolean(d["for_sale"]),
                     salePrice = Convert.ToInt32(d["sale_price"]),
@@ -409,7 +415,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
             if (!Convert.ToBoolean(result["success"]))
             {
-                remoteClient.SendAgentAlertMessage(result["errorMessage"].ToString(), false);
+                remoteClient.SendAgentAlertMessage(Text(result["errorMessage"]), false);
                 return;
             }
 
@@ -427,10 +433,10 @@ namespace OpenSimSearch.Modules.OpenSearch
 
                 data[i] = new DirEventsReplyData
                 {
-                    ownerID = new UUID(d["owner_id"].ToString()),
-                    name = d["name"].ToString(),
+                    ownerID = new UUID(Text(d["owner_id"])),
+                    name = Text(d["name"]),
                     eventID = Convert.ToUInt32(d["event_id"]),
-                    date = d["date"].ToString(),
+                    date = Text(d["date"]),
                     unixTime = Convert.ToUInt32(d["unix_time"]),
                     eventFlags = Convert.ToUInt32(d["event_flags"])
                 };
@@ -458,7 +464,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
             if (!Convert.ToBoolean(result["success"]))
             {
-                remoteClient.SendAgentAlertMessage(result["errorMessage"].ToString(), false);
+                remoteClient.SendAgentAlertMessage(Text(result["errorMessage"]), false);
                 return;
             }
 
@@ -476,8 +482,8 @@ namespace OpenSimSearch.Modules.OpenSearch
 
                 data[i] = new DirClassifiedReplyData
                 {
-                    classifiedID = new UUID(d["classifiedid"].ToString()),
-                    name = d["name"].ToString(),
+                    classifiedID = new UUID(Text(d["classifiedid"])),
+                    name = Text(d["name"]),
                     classifiedFlags = Convert.ToByte(d["classifiedflags"]),
                     creationDate = Convert.ToUInt32(d["creation_date"]),
                     expirationDate = Convert.ToUInt32(d["expiration_date"]),
@@ -502,7 +508,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
             if (!Convert.ToBoolean(result["success"]))
             {
-                remoteClient.SendAgentAlertMessage(result["errorMessage"].ToString(), false);
+                remoteClient.SendAgentAlertMessage(Text(result["errorMessage"]), false);
                 return;
             }
 
@@ -522,18 +528,18 @@ namespace OpenSimSearch.Modules.OpenSearch
             EventData data = new()
             {
                 eventID = Convert.ToUInt32(d["event_id"]),
-                creator = d["creator"].ToString(),
-                name = d["name"].ToString(),
-                category = d["category"].ToString(),
-                description = d["description"].ToString(),
-                date = d["date"].ToString(),
+                creator = Text(d["creator"]),
+                name = Text(d["name"]),
+                category = Text(d["category"]),
+                description = Text(d["description"]),
+                date = Text(d["date"]),
                 dateUTC = Convert.ToUInt32(d["dateUTC"]),
                 duration = Convert.ToUInt32(d["duration"]),
                 cover = Convert.ToUInt32(d["covercharge"]),
                 amount = Convert.ToUInt32(d["coveramount"]),
-                simName = d["simname"].ToString()
+                simName = Text(d["simname"])
             };
-            Vector3.TryParse(d["globalposition"].ToString(), out data.globalPos);
+            Vector3.TryParse(Text(d["globalposition"]), out data.globalPos);
             data.eventFlags = Convert.ToUInt32(d["eventflags"]);
 
             remoteClient.SendEventInfoReply(data);
@@ -550,7 +556,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
             if (!Convert.ToBoolean(result["success"]))
             {
-                remoteClient.SendAgentAlertMessage(result["errorMessage"].ToString(), false);
+                remoteClient.SendAgentAlertMessage(Text(result["errorMessage"]), false);
                 return;
             }
 
@@ -571,22 +577,22 @@ namespace OpenSimSearch.Modules.OpenSearch
             Hashtable d = (Hashtable)dataArray[0];
 
             Vector3 globalPos = new();
-            Vector3.TryParse(d["posglobal"].ToString(), out globalPos);
+            Vector3.TryParse(Text(d["posglobal"]), out globalPos);
 
             remoteClient.SendClassifiedInfoReply(
-                    new UUID(d["classifieduuid"].ToString()),
-                    new UUID(d["creatoruuid"].ToString()),
+                    new UUID(Text(d["classifieduuid"])),
+                    new UUID(Text(d["creatoruuid"])),
                     Convert.ToUInt32(d["creationdate"]),
                     Convert.ToUInt32(d["expirationdate"]),
                     Convert.ToUInt32(d["category"]),
-                    d["name"].ToString(),
-                    d["description"].ToString(),
-                    new UUID(d["parceluuid"].ToString()),
+                    Text(d["name"]),
+                    Text(d["description"]),
+                    new UUID(Text(d["parceluuid"])),
                     Convert.ToUInt32(d["parentestate"]),
-                    new UUID(d["snapshotuuid"].ToString()),
-                    d["simname"].ToString(),
+                    new UUID(Text(d["snapshotuuid"])),
+                    Text(d["simname"]),
                     globalPos,
-                    d["parcelname"].ToString(),
+                    Text(d["parcelname"]),
                     Convert.ToByte(d["classifiedflags"]),
                     Convert.ToInt32(d["priceforlisting"]));
         }
@@ -613,7 +619,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
                 if (!Convert.ToBoolean(result["success"]))
                 {
-                    remoteClient.SendAgentAlertMessage(result["errorMessage"].ToString(), false);
+                    remoteClient.SendAgentAlertMessage(Text(result["errorMessage"]), false);
                     return;
                 }
 
@@ -659,10 +665,10 @@ namespace OpenSimSearch.Modules.OpenSearch
                     if (!located)
                         continue;
 
-                    mapitem.id = new UUID(d["parcel_id"].ToString());
+                    mapitem.id = new UUID(Text(d["parcel_id"]));
                     mapitem.Extra = Convert.ToInt32(d["area"]);
                     mapitem.Extra2 = Convert.ToInt32(d["sale_price"]);
-                    mapitem.name = d["name"].ToString();
+                    mapitem.name = Text(d["name"]);
 
                     mapitems.Add(mapitem);
                 }
@@ -705,7 +711,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
                 if (!Convert.ToBoolean(result["success"]))
                 {
-                    remoteClient.SendAgentAlertMessage(result["errorMessage"].ToString(), false);
+                    remoteClient.SendAgentAlertMessage(Text(result["errorMessage"]), false);
                     return;
                 }
 
@@ -740,7 +746,7 @@ namespace OpenSimSearch.Modules.OpenSearch
 
                     mapitem.Extra = Convert.ToInt32(d["unix_time"]);
                     mapitem.Extra2 = 0; //FIXME: No idea what to do here
-                    mapitem.name = d["name"].ToString();
+                    mapitem.name = Text(d["name"]);
 
                     mapitems.Add(mapitem);
                 }

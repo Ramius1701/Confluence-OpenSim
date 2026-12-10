@@ -6004,8 +6004,9 @@ namespace OpenSim.Region.ClientStack.LindenUDP
                     ProcessEntityPropertyRequests(maxUpdateBytes);
             }
 
+            // null once the client is closed: a refill queued before the close can run after it
             if ((categories & ThrottleOutPacketTypeFlags.Texture) != 0)
-                ImageManager.ProcessImageQueue(m_udpServer.TextureSendLimit);
+                ImageManager?.ProcessImageQueue(m_udpServer.TextureSendLimit);
     }
 
         internal bool HandleHasUpdates(ThrottleOutPacketTypeFlags categories)
@@ -6020,7 +6021,8 @@ namespace OpenSim.Region.ClientStack.LindenUDP
 
             if ((categories & ThrottleOutPacketTypeFlags.Texture) != 0)
             {
-                if (ImageManager.HasUpdates())
+                // null once the client is closed (see HandleQueueEmpty)
+                if (ImageManager?.HasUpdates() == true)
                     return true;
             }
 
@@ -12646,6 +12648,16 @@ namespace OpenSim.Region.ClientStack.LindenUDP
                     else
                     {
                         ClientChangeObject updatehandler = c.onClientChangeObject;
+
+                        // Each of position (0x01), rotation (0x02) and scale (0x04) takes 12 bytes,
+                        // in that order (Firestorm LLSelectMgr::packMultipleUpdate).
+                        int needed = 12 * System.Numerics.BitOperations.PopCount((uint)(block.Type & 0x07));
+                        if (block.Data.Length < needed)
+                        {
+                            m_log.DebugFormat("[CLIENT]: MultipleObjUpdate type {0} for {1} has {2} bytes of data, ignoring",
+                                block.Type, localId, block.Data.Length);
+                            continue;
+                        }
 
                         if (updatehandler != null)
                         {

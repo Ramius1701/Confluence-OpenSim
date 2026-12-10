@@ -4892,10 +4892,8 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
 
             if ((perm & (~implicitPerms)) == 0) // Requested only implicit perms
             {
-                m_host.TaskInventory.LockItemsForWrite(true);
-                m_host.TaskInventory[m_item.ItemID].PermsGranter = agentID;
-                m_host.TaskInventory[m_item.ItemID].PermsMask = perm;
-                m_host.TaskInventory.LockItemsForWrite(false);
+                if (!SetOwnPermissions(agentID, perm))
+                    return;   // the script was removed meanwhile
 
                 m_ScriptEngine.PostScriptEvent(m_item.ItemID, new EventParams(
                         "run_time_permissions", new Object[] {
@@ -4916,11 +4914,8 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
                 {
                     if (npcModule.CheckPermissions(agentID, m_host.OwnerID))
                     {
-                        lock (m_host.TaskInventory)
-                        {
-                            m_host.TaskInventory[m_item.ItemID].PermsGranter = agentID;
-                            m_host.TaskInventory[m_item.ItemID].PermsMask = perm;
-                        }
+                        if (!SetOwnPermissions(agentID, perm))
+                            return;   // the script was removed meanwhile
 
                         m_ScriptEngine.PostScriptEvent(
                             m_item.ItemID,
@@ -4939,10 +4934,8 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
 
                 if (!m_waitingForScriptAnswer)
                 {
-                    m_host.TaskInventory.LockItemsForWrite(true);
-                    m_host.TaskInventory[m_item.ItemID].PermsGranter = agentID;
-                    m_host.TaskInventory[m_item.ItemID].PermsMask = 0;
-                    m_host.TaskInventory.LockItemsForWrite(false);
+                    if (!SetOwnPermissions(agentID, 0))
+                        return;   // the script was removed meanwhile
 
                     presence.ControllingClient.OnScriptAnswer += handleScriptAnswer;
                     m_waitingForScriptAnswer=true;
@@ -4963,6 +4956,33 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
             m_ScriptEngine.PostScriptEvent(
                 m_item.ItemID,
                 new EventParams("run_time_permissions", new Object[] { LSL_Integer.Zero }, Array.Empty<DetectParams>()));
+        }
+
+        /// <summary>
+        /// [Confluence] Tranquillity #669. Set this script's grant on its item in the prim's inventory, under the
+        /// inventory's write lock, and say whether the item is still there. It is gone when the script was removed
+        /// meanwhile, for instance before the answer to its question came. The lock is released however this ends: a
+        /// lock left held here is never released by this thread, and the next lock it takes on this inventory logs
+        /// "already holds the write lock".
+        /// </summary>
+        /// <param name="granter">The agent granting, or null to keep the item's granter.</param>
+        private bool SetOwnPermissions(UUID? granter, int mask)
+        {
+            TaskInventoryDictionary inventory = m_host.TaskInventory;
+            inventory.LockItemsForWrite(true);
+            try
+            {
+                if (!inventory.TryGetValue(m_item.ItemID, out TaskInventoryItem item))
+                    return false;
+                if (granter.HasValue)
+                    item.PermsGranter = granter.Value;
+                item.PermsMask = mask;
+                return true;
+            }
+            finally
+            {
+                inventory.LockItemsForWrite(false);
+            }
         }
 
         void handleScriptAnswer(IClientAPI client, UUID taskID, UUID itemID, int answer)
@@ -4986,9 +5006,8 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
                     (answer & 408628) != 0)
                 World.ExperienceModule.SetExperiencePermission(client.AgentId, m_item.ExperienceID, ExperiencePermission.Allowed);
 
-            m_host.TaskInventory.LockItemsForWrite(true);
-            m_host.TaskInventory[m_item.ItemID].PermsMask = answer;
-            m_host.TaskInventory.LockItemsForWrite(false);
+            if (!SetOwnPermissions(null, answer))
+                return;   // the script was removed meanwhile
 
             m_ScriptEngine.PostScriptEvent(m_item.ItemID, new EventParams(
                     "run_time_permissions", new Object[] {
@@ -19645,24 +19664,38 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
                     if (!isGroup || !estate.GroupAccess(id)) return 0;
                     estate.RemoveEstateGroup(id);
                     break;
+                // The ban list itself, as the estate tools check it: IsBanned(id, flags) also applies DenyAnonymous and
+                // DenyMinors, which make it true for a stranger who has no ban.
                 case ScriptBaseClass.ESTATE_ACCESS_BANNED_AGENT_ADD:
                     if (!isAccount) return 0;
                     if(World.Permissions.IsAdministrator(id)) return 0;
-                    if (estate.IsBanned(id, World.GetUserFlags(id))) return 1;
+                    if (HasEstateBan(estate, id)) return 1;
                     EstateBan ban = new()
                     {
                         EstateID = estate.EstateID,
-                        BannedUserID = id
+                        BannedUserID = id,
+                        BanningUserID = m_host.OwnerID,
+                        BanTime = Util.UnixTimeSinceEpoch()
                     };
                     estate.AddBan(ban);
                     break;
                 case ScriptBaseClass.ESTATE_ACCESS_BANNED_AGENT_REMOVE:
-                    if (!isAccount || !estate.IsBanned(id, World.GetUserFlags(id))) return 0;
+                    if (!isAccount || !HasEstateBan(estate, id)) return 0;
                     estate.RemoveBan(id);
                     break;
                 default: return 0;
             }
+
+            // As the estate tools do (EstateManagementModule): store the estate, then raise the estate change, which
+            // brings the estate's other regions up to date.
+            World.EstateDataServiceSafe?.StoreEstateSettings(estate);
+            World.RequestModuleInterface<IEstateModule>()?.TriggerEstateInfoChange();
             return 1;
+        }
+
+        private static bool HasEstateBan(EstateSettings estate, UUID id)
+        {
+            return Array.Exists(estate.EstateBans, b => b.BannedUserID.Equals(id));
         }
 
         public LSL_Integer llGetMemoryLimit()
@@ -21292,10 +21325,8 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
                 {
                     SendExperienceEvent(ExperienceEvent.Permissions);
 
-                    m_host.TaskInventory.LockItemsForWrite(true);
-                    m_host.TaskInventory[m_item.ItemID].PermsGranter = agentID;
-                    m_host.TaskInventory[m_item.ItemID].PermsMask = 408628;
-                    m_host.TaskInventory.LockItemsForWrite(false);
+                    if (!SetOwnPermissions(agentID, 408628))
+                        return;   // the script was removed meanwhile
 
                     m_ScriptEngine.PostScriptEvent(m_item.ItemID, new EventParams(
                             "experience_permissions", new Object[] {
@@ -21346,8 +21377,7 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
             if ((answer & ScriptBaseClass.PERMISSION_TAKE_CONTROLS) == 0)
                 llReleaseControls();
 
-            m_host.TaskInventory.LockItemsForWrite(true);
-
+            // The Experience service and the script engine are called with the inventory lock released.
             if (answer != 0)
             {
                 m_log.InfoFormat("[EXPERIENCE] Permissions granted by {0} to {1}", client.AgentId, m_item.ExperienceID);
@@ -21355,8 +21385,8 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
                 World.ExperienceModule.SetExperiencePermission(client.AgentId, m_item.ExperienceID, ExperiencePermission.Allowed);
                 SendExperienceEvent(ExperienceEvent.Permissions);
 
-                m_host.TaskInventory[m_item.ItemID].PermsMask = 408628;
-                m_host.TaskInventory[m_item.ItemID].PermsGranter = client.AgentId;
+                if (!SetOwnPermissions(client.AgentId, 408628))
+                    return;   // the script was removed meanwhile
 
                 m_ScriptEngine.PostScriptEvent(m_item.ItemID, new EventParams(
                     "experience_permissions", new Object[] {
@@ -21365,8 +21395,8 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
             }
             else
             {
-                m_host.TaskInventory[m_item.ItemID].PermsMask = 0;
-                m_host.TaskInventory[m_item.ItemID].PermsGranter = UUID.Zero;
+                if (!SetOwnPermissions(UUID.Zero, 0))
+                    return;   // the script was removed meanwhile
 
                 m_ScriptEngine.PostScriptEvent(m_item.ItemID, new EventParams(
                     "experience_permissions_denied", new Object[] {
@@ -21374,8 +21404,6 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
                         new LSL_Integer(ScriptBaseClass.XP_ERROR_NOT_PERMITTED)},
                         new DetectParams[0]));
             }
-
-            m_host.TaskInventory.LockItemsForWrite(false);
         }
 
         // Permissions an estate-trusted (Key) Experience may auto-grant without a

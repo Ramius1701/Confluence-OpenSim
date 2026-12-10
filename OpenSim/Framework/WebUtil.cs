@@ -378,6 +378,10 @@ namespace OpenSim.Framework
                 m_log.Debug($"[LOGHTTP]: HTTP OUT {reqnum} JSON-RPC {method} to {url}");
 
             string errorMessage = "unknown error";
+            // [Confluence] Tranquillity #652: what the caller gets back. A neighbour's failure can end up in a viewer's
+            // teleport refusal, so a failure without an HTTP status is reported as a fixed text; the exception's own
+            // message, which can name an internal host and port or the client's timeout, is only logged.
+            string replyMessage = errorMessage;
             int ticks = Util.EnvironmentTickCount();
 
             int sendlen = 0;
@@ -464,10 +468,12 @@ namespace OpenSim.Framework
             {
                 int Status = e.StatusCode is null ? 499 : (int)e.StatusCode;
                 errorMessage = $"[{Status}] {e.Message}";
+                replyMessage = e.StatusCode is null ? ConnectionFailedMessage : errorMessage;
             }
             catch (Exception ex)
             {
                 errorMessage = ex.Message;
+                replyMessage = ConnectionFailedMessage;
                 m_log.Debug($"[WEB UTIL]: Exception making request: {errorMessage}");
             }
             finally
@@ -493,8 +499,10 @@ namespace OpenSim.Framework
 
             m_log.Debug($"[LOGHTTP]: request {reqnum} {method} to {url} FAILED: {errorMessage}");
 
-            return ErrorResponseMap(errorMessage);
+            return ErrorResponseMap(replyMessage);
         }
+
+        private const string ConnectionFailedMessage = "connection failed";
 
         /// <summary>
         /// Since there are no consistencies in the way web requests are

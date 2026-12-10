@@ -299,6 +299,7 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                 }
 
                 Exception e = null;
+                bool handlerRan;
 
                 // Do some more of the last event if it didn't finish.
                 if (eventCode != ScriptEventCode.None)
@@ -321,6 +322,7 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                     // The script really executes here, so it has meaningful
                     // state to serialize — GetXMLState gates on this flag.
                     m_HasRun = true;
+                    handlerRan = true;
                     e = ResumeEx();
                 }
 
@@ -398,7 +400,7 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                     m_InstEHEvent++;
                     // Starting a new event handler counts as "has run".
                     m_HasRun = true;
-                    e = StartEventHandler(evc, evt.Params);
+                    e = StartEventHandler(evc, evt.Params, out handlerRan);
                 }
 
                 //m_RunOnePhase = "done running";
@@ -406,6 +408,11 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                 m_CPUTime += sliceMS;
                 // the region's script time statistic; finished events are counted in HandleNewIState
                 m_Engine.World?.AddScriptExecutionTime((long)(sliceMS * System.Diagnostics.Stopwatch.Frequency / 1000.0));
+
+                // One event for the region's script events statistic (ScriptEps) when a handler returned or threw in
+                // this slice. A slice that runs nothing, or a handler that yields, is not an event.
+                if (handlerRan && (e is not null || eventCode == ScriptEventCode.None))
+                    m_Engine.World.AddScriptEvents(1);
 
                 // Maybe it puqued.
                 if (e is not null)
@@ -465,6 +472,10 @@ namespace OpenSim.Region.ScriptEngine.Yengine
          *  newEventCode = code of event to be processed
          *  newEhArgs    = arguments for the event handler
          *
+         * Output:
+         *  started      = true when the handler was entered, false when the
+         *                 current state has no handler for the event
+         *
          * Caution:
          *  It is up to the caller to make sure ehArgs[] is correct for
          *  the particular event handler being called.  The first thing
@@ -472,8 +483,10 @@ namespace OpenSim.Region.ScriptEngine.Yengine
          *  from ehArgs[] and will throw an array bounds or cast exception 
          *  if it can't.
          */
-        private Exception StartEventHandler(ScriptEventCode newEventCode, object[] newEhArgs)
+        private Exception StartEventHandler(ScriptEventCode newEventCode, object[] newEhArgs, out bool started)
         {
+            started = false;
+
             // We use this.eventCode == ScriptEventCode.None to indicate we are idle.
             // So trying to execute ScriptEventCode.None might make a mess.
             if(newEventCode == ScriptEventCode.None)
@@ -498,6 +511,7 @@ namespace OpenSim.Region.ScriptEngine.Yengine
             // Setting stackFrames = null means run the event handler from the beginning
             // without doing any stack frame restores first.
             stackFrames = null;
+            started = true;
             return StartEx();
         }
 

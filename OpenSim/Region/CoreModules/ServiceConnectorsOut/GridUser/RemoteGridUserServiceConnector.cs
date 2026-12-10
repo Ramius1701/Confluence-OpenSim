@@ -169,7 +169,7 @@ namespace OpenSim.Region.CoreModules.ServiceConnectorsOut.GridUser
         {
             if (m_RemoteConnector.SetHome(userID, regionID, position, lookAt))
             {
-                if (m_Infos.TryGetValue(userID, KEEPTIME * 1000, out GridUserInfo info))
+                if (m_Infos.TryGetValue(userID, KEEPTIME * 1000, out GridUserInfo info) && info != null)
                 {
                     info.HomeRegionID = regionID;
                     info.HomePosition = position;
@@ -184,7 +184,7 @@ namespace OpenSim.Region.CoreModules.ServiceConnectorsOut.GridUser
         {
             if (m_RemoteConnector.SetLastPosition(userID, sessionID, regionID, position, lookAt))
             {
-                if (m_Infos.TryGetValue(userID, KEEPTIME * 1000, out GridUserInfo info))
+                if (m_Infos.TryGetValue(userID, KEEPTIME * 1000, out GridUserInfo info) && info != null)
                 {
                     info.LastRegionID = regionID;
                     info.LastPosition = position;
@@ -198,11 +198,14 @@ namespace OpenSim.Region.CoreModules.ServiceConnectorsOut.GridUser
 
         public GridUserInfo GetGridUserInfo(string userID)
         {
-            if (m_Infos.TryGetValue(userID, KEEPTIME * 1000, out GridUserInfo info))
+            if (m_Infos.TryGetValue(userID, KEEPTIME * 1000, out GridUserInfo info) && info != null)
                 return info;
 
             info = m_RemoteConnector.GetGridUserInfo(userID);
-            m_Infos.AddOrUpdate(userID, info, KEEPTIME);
+            // a user with no row yet (one who has never logged in) gets none: that is not kept, since their first
+            // position or home written makes the row, and the next call must see it
+            if (info != null)
+                m_Infos.AddOrUpdate(userID, info, KEEPTIME);
 
             return info;
         }

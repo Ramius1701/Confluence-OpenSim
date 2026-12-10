@@ -143,6 +143,7 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
             }
 
             ScenePresence achildsp = null;
+            bool rootLeaving = false;
             // Try root avatar first
             foreach (Scene scene in m_Scenes)
             {
@@ -152,7 +153,10 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
                 ScenePresence sp = scene.GetScenePresence(toAgentID);
                 if (sp != null && !sp.IsDeleted)
                 {
-                    if(sp.IsChildAgent)
+                    // a client that is closing (logout, connection timed out) would lose the message
+                    if (!MessageTransferModule.CanReceiveMessages(sp))
+                        rootLeaving |= !sp.IsChildAgent;
+                    else if(sp.IsChildAgent)
                         achildsp = sp;
                     else
                     {
@@ -163,7 +167,7 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
                     }
                 }
             }
-            if (!ToRootOnly && achildsp != null)
+            if (!ToRootOnly && achildsp != null && !rootLeaving)
             {
                 // m_log.DebugFormat("[HG INSTANT MESSAGE]: Delivering IM to child agent {0} {1}", user.Name, toAgentID);
                 achildsp.ControllingClient.SendInstantMessage(im);
@@ -213,12 +217,15 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
         protected bool SendIMToScene(GridInstantMessage gim, UUID toAgentID)
         {
             Scene childScene = null;
+            bool rootLeaving = false;
             foreach (Scene scene in m_Scenes)
             {
                 ScenePresence sp = scene.GetScenePresence(toAgentID);
                 if(sp != null && !sp.IsDeleted)
                 {
-                    if(sp.IsChildAgent)
+                    if (!MessageTransferModule.CanReceiveMessages(sp))
+                        rootLeaving |= !sp.IsChildAgent;
+                    else if(sp.IsChildAgent)
                         childScene = scene;
                     else
                     {
@@ -228,7 +235,7 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
                 }
             }
 
-            if(childScene != null)
+            if(childScene != null && !rootLeaving)
             {
                 childScene.EventManager.TriggerIncomingInstantMessage(gim);
                 return true;

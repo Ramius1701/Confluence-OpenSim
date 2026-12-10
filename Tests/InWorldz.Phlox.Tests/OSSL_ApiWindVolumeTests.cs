@@ -24,9 +24,22 @@ namespace OpenSim.Region.ScriptEngine.Shared.Tests
     /// that they reach the region's store) and osSetWindParam, which with weather on needs an estate owner, estate
     /// manager or god and with weather off is as before.
     /// </summary>
-    // Each test builds its own scene and store and reads no clock, so the class runs in parallel.
-    public class OSSL_ApiWindVolumeTests : OpenSimTestCase
+    // Each test builds its own scene and store and reads no clock. OSSL_Api reads [OSSL] once per process, so each
+    // test takes YEngineProcessState's gate (as SchedulerHarness does) and holds it until it is disposed: without it
+    // the threat level is whichever OSSL test ran first, and a full run fails these on test order.
+    public class OSSL_ApiWindVolumeTests : OpenSimTestCase, IDisposable
     {
+        private bool m_gated;
+
+        public void Dispose()
+        {
+            if (m_gated)
+            {
+                m_gated = false;
+                InWorldz.Phlox.Tests.YEngineProcessState.Exit();
+            }
+        }
+
         private class StoreWind : DispatchProxy
         {
             public IWindVolumeStore Store;
@@ -51,6 +64,12 @@ namespace OpenSim.Region.ScriptEngine.Shared.Tests
 
         private void Setup(bool weatherOn, bool manager, bool god = false, bool withStore = true)
         {
+            if (!m_gated)
+            {
+                InWorldz.Phlox.Tests.YEngineProcessState.Enter();
+                m_gated = true;
+            }
+
             IConfigSource config = new IniConfigSource();
             config.AddConfig("XEngine").Set("Enabled", "true");
             IConfig ossl = config.AddConfig("OSSL");

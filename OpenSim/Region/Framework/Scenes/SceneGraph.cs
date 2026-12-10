@@ -550,9 +550,10 @@ namespace OpenSim.Region.Framework.Scenes
 
             if (!resultOfObjectLinked)
             {
-                bool isPh = (grp.RootPart.Flags & PrimFlags.Physics) == PrimFlags.Physics;
+                // with physical_prim = false the physics flag is not honoured and no part was counted
+                bool isPh = m_parentScene.PhysicalPrims && (grp.RootPart.Flags & PrimFlags.Physics) == PrimFlags.Physics;
                 int nphysparts = 0;
-                
+
                 // Go through all parts (primitives and meshes) of this Scene Object
                 for (int i= 0; i < partsLength; ++i)
                 {
@@ -715,6 +716,11 @@ namespace OpenSim.Region.Framework.Scenes
                 IClientAPI client, AvatarAppearance appearance, PresenceType type)
         {
             ScenePresence presence = new(client, m_parentScene, appearance, type);
+
+            // The client is told its presence before anything can find the presence in the scene. A crossing's child
+            // agent update waits for the presence and takes it as soon as it is here (WaitGetScenePresence), on another
+            // thread: it got one whose client still had no SceneAgent, and the modules it runs failed on it.
+            client.SceneAgent = presence;
 
             bool entered = false;
             try

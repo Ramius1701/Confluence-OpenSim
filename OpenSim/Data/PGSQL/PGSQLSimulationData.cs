@@ -2121,6 +2121,7 @@ namespace OpenSim.Data.PGSQL
             const string queryString = """
                                        INSERT INTO regionextra ("RegionID", "Name", "value")
                                        VALUES (:RegionID, :Name, :Value)
+                                       ON CONFLICT ("RegionID", "Name") DO UPDATE SET "value" = EXCLUDED."value"
                                        """;
             using NpgsqlConnection connection = new(m_connectionString);
             connection.Open();

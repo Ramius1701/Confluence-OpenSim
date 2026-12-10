@@ -91,7 +91,8 @@ namespace OpenSim.OfflineIM
                 return;
 
             scene.RegisterModuleInterface<IOfflineIMService>(this);
-            m_SceneList.Add(scene);
+            lock (m_SceneList)
+                m_SceneList.Add(scene);
             scene.EventManager.OnNewClient += OnNewClient;
         }
 
@@ -100,17 +101,28 @@ namespace OpenSim.OfflineIM
             if (!m_Enabled)
                 return;
 
-            if (m_TransferModule == null)
+            // [Confluence] Tranquillity #680.
+            IMessageTransferModule transfer = scene.RequestModuleInterface<IMessageTransferModule>();
+            if (transfer == null)
             {
-                m_TransferModule = scene.RequestModuleInterface<IMessageTransferModule>();
-                if (m_TransferModule == null)
-                {
-                    scene.EventManager.OnNewClient -= OnNewClient;
+                // this region has no way to tell us of an undelivered message: it gets no offline messages
+                scene.EventManager.OnNewClient -= OnNewClient;
+                lock (m_SceneList)
+                    m_SceneList.Remove(scene);
+                m_log.ErrorFormat("[OfflineIM.V2]: No message transfer module is enabled in {0}. Disabling offline messages there",
+                    scene.RegionInfo.RegionName);
+                return;
+            }
 
-                    m_SceneList.Clear();
-
-                    m_log.Error("[OfflineIM.V2]: No message transfer module is enabled. Disabling offline messages");
-                }
+            // The transfer module is shared by every region, so the handler is attached once and stays attached while any
+            // region is loaded: a region restarting (RemoveRegion, then AddRegion and RegionLoaded again) keeps it.
+            lock (m_SceneList)
+            {
+                if (m_TransferModule == transfer)
+                    return;
+                if (m_TransferModule != null)
+                    m_TransferModule.OnUndeliveredMessage -= UndeliveredMessage;
+                m_TransferModule = transfer;
                 m_TransferModule.OnUndeliveredMessage += UndeliveredMessage;
             }
         }
@@ -120,9 +132,17 @@ namespace OpenSim.OfflineIM
             if (!m_Enabled)
                 return;
 
-            m_SceneList.Remove(scene);
             scene.EventManager.OnNewClient -= OnNewClient;
-            m_TransferModule.OnUndeliveredMessage -= UndeliveredMessage;
+            lock (m_SceneList)
+            {
+                m_SceneList.Remove(scene);
+                // the last region gone: let go of the transfer module, so a region loaded later attaches again
+                if (m_SceneList.Count == 0 && m_TransferModule != null)
+                {
+                    m_TransferModule.OnUndeliveredMessage -= UndeliveredMessage;
+                    m_TransferModule = null;
+                }
+            }
 
             scene.ForEachClient(delegate(IClientAPI client)
             {

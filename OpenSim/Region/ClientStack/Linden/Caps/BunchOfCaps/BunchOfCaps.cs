@@ -116,6 +116,8 @@ namespace OpenSim.Region.ClientStack.Linden
             processUpload = 3
         }
         private FileAgentInventoryState m_FileAgentInventoryState = FileAgentInventoryState.idle;
+        // the uploader whose path was last handed out, while that upload is waiting; guarded by m_ModelCost
+        private AssetUploader m_waitingUploader;
 
         public BunchOfCaps(Scene scene, UUID agentID, Caps caps, BunchOfCapsConfigOptions configOptions)
         {
@@ -428,13 +430,15 @@ namespace OpenSim.Region.ClientStack.Linden
                         errorResponse.error = resperror;
                         return errorResponse;
                     case FileAgentInventoryState.waitUpload:
-                        // todo stop current uploader server
+                        // this request replaces the upload still waiting: the viewer uses the new path only
+                        m_waitingUploader?.Stop();
                         break;
                     case FileAgentInventoryState.idle:
                     default:
                         break;
                 }
 
+                m_waitingUploader = null;
                 m_FileAgentInventoryState = FileAgentInventoryState.processRequest;
             }
 
@@ -595,11 +599,8 @@ namespace OpenSim.Region.ClientStack.Linden
                     "NewAgentInventoryRequest",
                     m_HostCapsObj.AgentID.ToString()));
 
-            string protocol = "http://";
-            if (m_HostCapsObj.SSLCaps)
-                protocol = "https://";
-
-            string uploaderURL = protocol + m_HostCapsObj.HostName + ":" + m_HostCapsObj.Port.ToString() + uploaderPath;
+            // The same authority as the advertised caps: with SSL, BaseURL names the SSL common name.
+            string uploaderURL = m_HostCapsObj.CapsHandlers.BaseURL + uploaderPath;
 
             LLSDAssetUploadResponse uploadResponse = new LLSDAssetUploadResponse();
             uploadResponse.uploader = uploaderURL;
@@ -614,7 +615,10 @@ namespace OpenSim.Region.ClientStack.Linden
             uploader.OnUpLoad += UploadCompleteHandler;
 
             lock (m_ModelCost)
+            {
+                m_waitingUploader = uploader;
                 m_FileAgentInventoryState = FileAgentInventoryState.waitUpload;
+            }
 
             return uploadResponse;
         }
@@ -972,13 +976,8 @@ namespace OpenSim.Region.ClientStack.Linden
 
                         // [Confluence] Tranquillity #173: a part the upload names ("mesh_name", as Avastar models
                         // send) keeps that name, as on Second Life; otherwise the upload's name, numbered.
-                        string meshName = inner_instance_list.TryGetValue("mesh_name", out tmp) ? tmp.AsString() : null;
-                        if (!string.IsNullOrWhiteSpace(meshName))
-                            prim.Name = meshName.Length > 63 ? meshName.Substring(0, 63) : meshName;
-                        else if (grp == null)
-                            prim.Name = assetName;
-                        else
-                            prim.Name = assetName + "#" + i.ToString();
+                        // [Confluence] Tranquillity #719: cleaned, and cut to 63 UTF-8 bytes rather than 63 chars
+                        prim.Name = MeshUploadNames.PieceName(assetName, grp == null, inner_instance_list, i);
 
                         prim.EveryoneMask = 0;
                         prim.GroupMask = 0;
@@ -1812,8 +1811,7 @@ namespace OpenSim.Region.ClientStack.Linden
             osUTF8 lsl = LLSDxmlEncode2.Start();
             LLSDxmlEncode2.AddMap(lsl);
 
-            string baseurl = m_HostCapsObj.SSLCaps ? "https://" : "http://";
-            baseurl += m_HostCapsObj.HostName + ":" + m_HostCapsObj.Port.ToString();
+            string baseurl = m_HostCapsObj.CapsHandlers.BaseURL;
 
             string SRSPath = GetNewCapPath();
             ScriptResourceSummary srs =
@@ -2657,6 +2655,15 @@ namespace OpenSim.Region.ClientStack.Linden
             private void TimedOut(object sender, ElapsedEventArgs args)
             {
                 m_log.InfoFormat("[CAPS]: Removing URL and handler for timed out mesh upload");
+                httpListener.RemoveStreamHandler("POST", uploaderPath);
+            }
+
+            /// <summary>
+            /// Stops waiting for the upload: the path is removed, so a POST to it is no longer handled.
+            /// </summary>
+            public void Stop()
+            {
+                m_timeoutTimer.Stop();
                 httpListener.RemoveStreamHandler("POST", uploaderPath);
             }
 

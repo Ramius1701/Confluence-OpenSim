@@ -1,5 +1,9 @@
 using System;
+using System.Reflection;
+using log4net;
 using Nini.Config;
+using OpenSim.Data;
+using OpenSim.Framework;
 using OpenSim.Server.Base;
 using OpenSim.Services.Interfaces;
 using OpenSim.Framework.ServiceAuth;
@@ -10,6 +14,8 @@ namespace OpenSim.Server.Handlers.Experience
 {
     public class ExperienceServiceConnector : ServiceConnector
     {
+        private static readonly ILog m_log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
+
         private IExperienceService m_ExperienceService;
         private string m_ConfigName = "ExperienceService";
 
@@ -24,6 +30,16 @@ namespace OpenSim.Server.Handlers.Experience
 
             if (service == String.Empty)
                 throw new Exception("LocalServiceModule not present in ExperienceService config file ExperienceService section");
+
+            // Only MySQL has an Experience store. On another database this is how the grid was set up, not a failure: say
+            // so once and serve no experience requests, rather than let the service fail to load and serve them with none.
+            string store = ServerUtils.GetStorageProvider(config, m_ConfigName);
+            if (ServerUtils.HasPlugin<IExperienceData>(store) == false)
+            {
+                m_log.WarnFormat("[EXPERIENCE SERVICE]: Experiences are not available: {0} has no Experience store (only MySQL has one); experience requests are not served",
+                    store);
+                return;
+            }
 
             Object[] args = new Object[] { config };
             m_ExperienceService = ServerUtils.LoadPlugin<IExperienceService>(service, args);

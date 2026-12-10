@@ -123,8 +123,8 @@ namespace OpenSim.Region.ClientStack.Linden
             try
             {
                 string capsBase = "/" + UUID.Random()+"-BK";
-                string protocol = caps.SSLCaps ? "https://" : "http://";
-                string uploaderURL = protocol + caps.HostName + ":" + caps.Port.ToString() + capsBase;
+                // The same authority as the advertised caps: with SSL, BaseURL names the SSL common name.
+                string uploaderURL = caps.CapsHandlers.BaseURL + capsBase;
 
                 LLSDAssetUploadResponse uploadResponse = new LLSDAssetUploadResponse();
                 uploadResponse.uploader = uploaderURL;

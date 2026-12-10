@@ -2467,13 +2467,11 @@ namespace OpenSim.Region.Framework.Scenes
                 if (part != grp.RootPart)
                     continue;
 
+                // Attachments are never derezzed here, by gods included: deleting one would leave the wearer's presence
+                // listing a group that no longer exists, and viewers don't send it. (The old test here was always true,
+                // so this is what it did, but it read sp.IsGod first and threw for a request without a client.)
                 if (grp.IsAttachment)
-                {
-                    if(!sp.IsGod || action != DeRezAction.Return || action != DeRezAction.Delete)
-                        continue;
-                    // this may break the attachment, but its a security action
-                    // viewers don't allow it anyways
-                }
+                    continue;
 
                 // If child prims have invalid perms, fix them
                 grp.AdjustChildPrimPermissions(false);
@@ -2514,7 +2512,7 @@ namespace OpenSim.Region.Framework.Scenes
                     {
                         if (Permissions.CanDeleteObject(grp, remoteClient))
                         {
-                            if(m_useTrashOnDelete || (sp.IsGod && grp.OwnerID.NotEqual(sp.UUID)))
+                            if(m_useTrashOnDelete || grp.OwnerID.NotEqual(sp.UUID))
                                 takeDeleteGroups.Add(grp);
                             else
                                 deleteGroups.Add(grp);

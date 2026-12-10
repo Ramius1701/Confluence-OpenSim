@@ -65,6 +65,16 @@ namespace OpenSim.Region.CoreModules.ServiceConnectorsOut.Experience
                 return;
             }
 
+            // Only MySQL has an Experience store. On another database this is how the region was set up, not a failure:
+            // say so once and run without experiences, rather than let the service fail to load.
+            string store = ServerUtils.GetStorageProvider(source, "ExperienceService");
+            if (ServerUtils.HasPlugin<IExperienceData>(store) == false)
+            {
+                m_log.WarnFormat("[EXPERIENCE LOCALCONNECTOR]: Experiences are not available: {0} has no Experience store (only MySQL has one); experience features are off",
+                    store);
+                return;
+            }
+
             Object[] args = new Object[] { source };
             try
             {

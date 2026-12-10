@@ -155,6 +155,7 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
             }
 
             ScenePresence achildsp = null;
+            bool rootLeaving = false;
             // Try root avatar first
             foreach (Scene scene in m_Scenes)
             {
@@ -164,7 +165,9 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
                 ScenePresence sp = scene.GetScenePresence(toAgentID);
                 if (sp != null && !sp.IsDeleted)
                 {
-                    if (sp.IsChildAgent)
+                    if (!CanReceiveMessages(sp))
+                        rootLeaving |= !sp.IsChildAgent;
+                    else if (sp.IsChildAgent)
                         achildsp = sp;
                     else
                     {
@@ -175,7 +178,8 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
                     }
                 }
             }
-            if (!ToRootOnly && achildsp != null)
+            // A viewer that is logging out takes its child agents with it: don't hand the message to one of them.
+            if (!ToRootOnly && achildsp != null && !rootLeaving)
             {
                 // m_log.DebugFormat("[HG INSTANT MESSAGE]: Delivering IM to child agent {0} {1}", sp.Name, toAgentID);
                 achildsp.ControllingClient.SendInstantMessage(im);
@@ -185,6 +189,23 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
             //m_log.DebugFormat("[INSTANT MESSAGE]: Delivering IM to {0} via XMLRPC", im.toAgentID);
 
             SendGridInstantMessageViaXMLRPC(im, result);
+        }
+
+        /// <summary>
+        /// Whether a message handed to this presence's client can still reach the viewer.
+        /// </summary>
+        /// <remarks>
+        /// A presence stays in the scene for a second or more after its client starts to close: the viewer asked to
+        /// log out, or its connection timed out. A message handed to that client is lost, and, counted as delivered, is
+        /// never stored offline. Such a presence is treated as not here, so the message goes on to the grid lookup and,
+        /// failing that, to the undelivered (offline) path.
+        /// </remarks>
+        internal static bool CanReceiveMessages(ScenePresence sp)
+        {
+            if (sp is null || sp.IsDeleted)
+                return false;
+            IClientAPI client = sp.ControllingClient;
+            return client is not null && client.IsActive && !client.IsLoggingOut;
         }
 
         public virtual void HandleUndeliverableMessage(GridInstantMessage im, MessageResultNotification result)
@@ -413,7 +434,7 @@ namespace OpenSim.Region.CoreModules.Avatar.InstantMessage
                     foreach (Scene scene in m_Scenes)
                     {
                         ScenePresence sp = scene.GetScenePresence(toAgentID);
-                        if (sp != null && !sp.IsChildAgent)
+                        if (sp != null && !sp.IsChildAgent && CanReceiveMessages(sp))
                         {
                             scene.EventManager.TriggerIncomingInstantMessage(gim);
                             successful = true;

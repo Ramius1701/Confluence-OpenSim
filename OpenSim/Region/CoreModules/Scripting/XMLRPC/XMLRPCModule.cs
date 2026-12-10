@@ -302,7 +302,7 @@ namespace OpenSim.Region.CoreModules.Scripting.XMLRPC
 
             if (rpcInfo != null)
             {
-                rpcInfo.SetStrRetval(sdata);
+                rpcInfo.SetStrRetval(sdata ?? string.Empty);
                 rpcInfo.SetIntRetval(idata);
                 rpcInfo.SetProcessed(true);
                 m_rpcPendingResponses.Remove(message_key);
@@ -474,7 +474,7 @@ namespace OpenSim.Region.CoreModules.Scripting.XMLRPC
                 if (m_openChannels.TryGetValue(channel, out rpcChanInfo))
                 {
                     string intVal = Convert.ToInt32(requestData["IntValue"]).ToString();
-                    string strVal = (string) requestData["StringValue"];
+                    string strVal = (string) requestData["StringValue"] ?? string.Empty;
 
                     RPCRequestInfo rpcInfo;
 
@@ -684,7 +684,7 @@ namespace OpenSim.Region.CoreModules.Scripting.XMLRPC
             this.Channel = channel;
             DestURL = dest;
             this.Idata = idata;
-            this.Sdata = sdata;
+            this.Sdata = sdata ?? string.Empty;
             ItemID = itemID;
             LocalID = localID;
 
@@ -771,7 +771,7 @@ namespace OpenSim.Region.CoreModules.Scripting.XMLRPC
                     {
                         if (respParms.Contains("StringValue"))
                         {
-                            Sdata = (string) respParms["StringValue"];
+                            Sdata = (string) respParms["StringValue"] ?? string.Empty;
                         }
                         if (respParms.Contains("IntValue"))
                         {
@@ -779,7 +779,7 @@ namespace OpenSim.Region.CoreModules.Scripting.XMLRPC
                         }
                         if (respParms.Contains("faultString"))
                         {
-                            Sdata = (string) respParms["faultString"];
+                            Sdata = (string) respParms["faultString"] ?? string.Empty;
                         }
                         if (respParms.Contains("faultCode"))
                         {
