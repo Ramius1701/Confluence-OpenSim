@@ -30287,3 +30287,25 @@ load), #631 (a child part move dropped its terse update) and #639 (login over a 
 Held: #641 (AIS rework, 1131 lines) needs Tranquillity's AIS module (#207, Sept, not ported here) and adds inventory and
 RegionStore columns. Open PRs #642-#665 sized; #654 (llReturnObjects, 620 lines), #656 (llTransferOwnership, 223), #658
 (object mail across simulators, 353, new table) and #659 (friends status queue, 752) are the large ones.
+## Tranquillity batch (2026-12-11)
+Ported #622 #630 #642 #643 #644 #646 #647 #649-#653 #669-#673 #680 #682 #684 #687 #691 #695 #705 #707 #718 #719 #721
+#744 (object rights for friends, derez, estate bans, physical_prim off, sensors, YEngine event stats, caps SSL host,
+FSAssets ids, camera axes, leaving-root kill, neighbour refusal text, coalesced bytes, task inventory lock, upload paths,
+RAW32 size, short UDP blocks, offline IM after a region restart, login bake, grid-user cache, IM to a leaving avatar,
+missing Experience store, close-time NREs, XML-RPC values, group land buyers, money module, mesh piece names, Windows
+plugin paths, PGSQL regionextra upsert). 43 hunks applied by hand. Where ours differs:
+- #669: UpdateInventoryItem and RemoveInventoryItem fire `changed` after the lock is released, still also to the root
+  part (ours only). The new LogWriteLockHeld uses positional placeholders for log4net.
+- #695: the null-safe appearance send applied to our one-line SendAppearanceToAgentNF (no server-side baking branch).
+- #691 + #721: ServerUtils.SplitPluginName / HasPlugin / GetStorageProvider taken whole from Tranquillity.
+- #744: regionextra already has PRIMARY KEY ("RegionID", "Name") here (migration 57), so ON CONFLICT needs no schema.
+- #719: new MeshUploadNames.cs (prebuild re-run).
+Not taken: #645 (JsonRezAtRoot die-at-edge) follows Tranquillity's ScriptRezzedObjectsDieAtEdge setting, which we never
+ported.
+Logger conversion: three named `{Store}`/`{Requested}` placeholders and one Microsoft.Extensions.Logging logger left by the
+porter fixed to log4net.
+Tests: TaskInventoryDictionaryLockTests, MeshUploadNamesTests and PluginNameTests (less the login-connector case, which
+needs Tranquillity's server host) ported, 43 pass. A full run failed the 6 OSSL_ApiWindVolumeTests on test order: they
+built OSSL_Api without the YEngineProcessState gate, so the first OSSL test of the run set their threat level. They now
+take the gate like SchedulerHarness.
+Next review points: tranquillity/develop 8e80663fc2, opensim-master 564b42e77f (both 12-10).
