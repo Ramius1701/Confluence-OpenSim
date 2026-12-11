@@ -476,6 +476,14 @@ namespace OpenSim.Framework.Console
 
         public override string ReadLine(string p, bool isCommand, bool e)
         {
+            // This console reads keys, which cannot be done when standard input is not a terminal: there is nothing it
+            // can read.
+            if (System.Console.IsInputRedirected)
+            {
+                InputEnded = true;
+                return string.Empty;
+            }
+
             m_cursorXPosition = 0;
             prompt = p;
             m_echo = e;
@@ -605,7 +613,7 @@ namespace OpenSim.Framework.Console
 
                         if (isCommand)
                         {
-                            string[] cmd = Commands.Resolve(Parser.Parse(commandLine));
+                            string[] cmd = RunTypedCommand(commandLine);
 
                             if (cmd.Length != 0)
                             {

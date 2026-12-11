@@ -335,7 +335,16 @@ namespace OpenSim.Region.CoreModules.World.Archiver
 //            if (!ConsoleUtil.CheckFileDoesNotExist(MainConsole.Instance, path))
 //                return;
 
-            ArchiveRegion(path, options);
+            // [Confluence] Tranquillity #766: a save that cannot be done (a region restarting, a folder that does not
+            // exist) is one error line, not an unhandled exception at the console.
+            try
+            {
+                ArchiveRegion(path, options);
+            }
+            catch (Exception e)
+            {
+                m_log.ErrorFormat("[ARCHIVER]: save oar to {0} failed: {1}", path, e.Message);
+            }
         }
 
         // HTTP counterpart to HandleSaveOarConsoleCommand above - same action,

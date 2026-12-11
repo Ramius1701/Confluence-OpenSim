@@ -91,6 +91,17 @@ namespace OpenSim.Region.CoreModules.World.Archiver
         protected Dictionary<string, object> m_options;
 
         /// <summary>
+        /// The file the archive is saved to, when saving to a file; null when saving to a caller's stream.
+        /// </summary>
+        protected string m_savePath;
+
+        /// <summary>
+        /// The file the archive is written to until it is complete. It replaces <see cref="m_savePath"/> only when the
+        /// save succeeds, so a failed save leaves no broken OAR behind and does not destroy an earlier one.
+        /// </summary>
+        protected string m_partPath;
+
+        /// <summary>
         /// Constructor
         /// </summary>
         /// <param name="module">Calling module</param>
@@ -101,9 +112,15 @@ namespace OpenSim.Region.CoreModules.World.Archiver
         /// </exception>
         public ArchiveWriteRequest(Scene scene, string savePath, Guid requestId) : this(scene, requestId)
         {
+            // [Confluence] Tranquillity #766: written to savePath.part and moved over savePath only when complete.
+            m_savePath = savePath;
+            m_partPath = savePath + ".part";
+            string folder = Path.GetDirectoryName(Path.GetFullPath(savePath));
+            if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder))
+                throw new DirectoryNotFoundException($"folder {folder} does not exist; {savePath} was not saved");
             try
             {
-                m_saveStream = new GZipStream(new FileStream(savePath, FileMode.Create), CompressionMode.Compress, CompressionLevel.BestCompression);
+                m_saveStream = new GZipStream(new FileStream(m_partPath, FileMode.Create), CompressionMode.Compress, CompressionLevel.BestCompression);
             }
             catch (EntryPointNotFoundException e)
             {
@@ -176,6 +193,15 @@ namespace OpenSim.Region.CoreModules.World.Archiver
 
             try
             {
+                // A region that is closing (a restart, a shutdown, a delete) loses its modules while it is read, and its
+                // archive would have no terrain or objects in it.
+                scenesGroup.ForEachScene(delegate(Scene scene)
+                {
+                    if (scene.ShuttingDown)
+                        throw new InvalidOperationException(
+                            $"Region {scene.RegionInfo.RegionName} is closing (restarting or shutting down); it was not saved");
+                });
+
                 // Write out control file. It should be first so that it will be found ASAP when loading the file.
                 m_archiveWriter.WriteFile(ArchiveConstants.CONTROL_FILE_PATH, CreateControlFile(scenesGroup));
                 m_log.InfoFormat("[ARCHIVER]: Added control file to archive.");
@@ -617,9 +643,14 @@ namespace OpenSim.Region.CoreModules.World.Archiver
             string terrainPath = String.Format("{0}{1}{2}.r32",
                 regionDir, ArchiveConstants.TERRAINS_PATH, scene.RegionInfo.RegionName);
 
+            ITerrainModule terrainModule = scene.RequestModuleInterface<ITerrainModule>();
+            if (terrainModule == null)
+                throw new InvalidOperationException(
+                    $"Region {scene.RegionInfo.RegionName} has no terrain module (it is closing or restarting); it was not saved");
+
             using (MemoryStream ms = new MemoryStream())
             {
-                scene.RequestModuleInterface<ITerrainModule>().SaveToStream(terrainPath, ms);
+                terrainModule.SaveToStream(terrainPath, ms);
                 m_archiveWriter.WriteFile(terrainPath, ms.ToArray());
             }
 
@@ -682,7 +713,28 @@ namespace OpenSim.Region.CoreModules.World.Archiver
                     errorMessage = e.Message;
             }
 
-            m_log.InfoFormat("[ARCHIVER]: Finished writing out OAR for {0}", m_rootScene.RegionInfo.RegionName);
+            if (m_partPath != null)
+            {
+                try
+                {
+                    if (errorMessage.Length == 0)
+                        File.Move(m_partPath, m_savePath, true);
+                    else
+                        File.Delete(m_partPath);
+                }
+                catch (Exception e)
+                {
+                    m_log.Error(string.Format("[ARCHIVER]: Could not move {0} to {1}: {2}", m_partPath, m_savePath, e.Message), e);
+                    if (errorMessage.Length == 0)
+                        errorMessage = e.Message;
+                }
+            }
+
+            if (errorMessage.Length == 0)
+                m_log.InfoFormat("[ARCHIVER]: Finished writing out OAR for {0}", m_rootScene.RegionInfo.RegionName);
+            else
+                m_log.ErrorFormat("[ARCHIVER]: Saving the OAR for {0} failed: {1}{2}", m_rootScene.RegionInfo.RegionName,
+                    errorMessage, m_savePath == null ? "" : $"; {m_savePath} is unchanged");
 
             m_rootScene.EventManager.TriggerOarFileSaved(m_requestId, errorMessage);
         }

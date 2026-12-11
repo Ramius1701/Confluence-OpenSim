@@ -94,6 +94,12 @@ namespace OpenSim.Framework.Console
                 new Dictionary<string, object>();
 
         /// <summary>
+        /// Guards <see cref="tree"/> and the handler lists in it. A region that restarts registers its commands again
+        /// from its own thread while the console may be finding or running a command. Handlers are not run under it.
+        /// </summary>
+        private readonly object m_treeLock = new object();
+
+        /// <summary>
         /// Commands organized by module
         /// </summary>
         private Dictionary<string, List<CommandInfo>> m_modulesCommands = new Dictionary<string, List<CommandInfo>>();
@@ -173,6 +179,12 @@ namespace OpenSim.Framework.Console
                 return help;
             }
 
+            lock (m_treeLock)
+                return CollectCommandHelp(helpParts, originalHelpRequest, help);
+        }
+
+        private List<string> CollectCommandHelp(List<string> helpParts, string originalHelpRequest, List<string> help)
+        {
             Dictionary<string, object> dict = tree;
             while (helpParts.Count > 0)
             {
@@ -298,45 +310,47 @@ namespace OpenSim.Framework.Console
                 CommandDelegate fn)
         {
             string[] parts = Parser.Parse(command);
-
-            Dictionary<string, Object> current = tree;
-
-            foreach (string part in parts)
-            {
-                if (current.ContainsKey(part))
-                {
-                    if (current[part] is Dictionary<string, Object>)
-                        current = (Dictionary<string, Object>)current[part];
-                    else
-                        return;
-                }
-                else
-                {
-                    current[part] = new Dictionary<string, Object>();
-                    current = (Dictionary<string, Object>)current[part];
-                }
-            }
-
             CommandInfo info;
 
-            if (current.ContainsKey(String.Empty))
+            lock (m_treeLock)
             {
-                info = (CommandInfo)current[String.Empty];
-                if (!info.shared && !info.fn.Contains(fn))
-                    info.fn.Add(fn);
+                Dictionary<string, Object> current = tree;
 
-                return;
+                foreach (string part in parts)
+                {
+                    if (current.ContainsKey(part))
+                    {
+                        if (current[part] is Dictionary<string, Object>)
+                            current = (Dictionary<string, Object>)current[part];
+                        else
+                            return;
+                    }
+                    else
+                    {
+                        current[part] = new Dictionary<string, Object>();
+                        current = (Dictionary<string, Object>)current[part];
+                    }
+                }
+
+                if (current.ContainsKey(String.Empty))
+                {
+                    info = (CommandInfo)current[String.Empty];
+                    if (!info.shared && !info.fn.Contains(fn))
+                        info.fn.Add(fn);
+
+                    return;
+                }
+
+                info = new CommandInfo();
+                info.module = module;
+                info.shared = shared;
+                info.help_text = help;
+                info.long_help = longhelp;
+                info.descriptive_help = descriptivehelp;
+                info.fn = new List<CommandDelegate>();
+                info.fn.Add(fn);
+                current[String.Empty] = info;
             }
-
-            info = new CommandInfo();
-            info.module = module;
-            info.shared = shared;
-            info.help_text = help;
-            info.long_help = longhelp;
-            info.descriptive_help = descriptivehelp;
-            info.fn = new List<CommandDelegate>();
-            info.fn.Add(fn);
-            current[String.Empty] = info;
 
             // Now add command to modules dictionary
             lock (m_modulesCommands)
@@ -358,6 +372,12 @@ namespace OpenSim.Framework.Console
         }
 
         public string[] FindNextOption(string[] cmd, bool term)
+        {
+            lock (m_treeLock)
+                return FindNextOptionLocked(cmd, term);
+        }
+
+        private string[] FindNextOptionLocked(string[] cmd, bool term)
         {
             Dictionary<string, object> current = tree;
 
@@ -476,24 +496,30 @@ namespace OpenSim.Framework.Console
         public bool HasCommand(string command)
         {
             string[] result;
-            return ResolveCommand(Parser.Parse(command), out result) != null;
+            lock (m_treeLock)
+                return ResolveCommand(Parser.Parse(command), out result) != null;
         }
 
         public string[] Resolve(string[] cmd)
         {
             string[] result;
-            CommandInfo ci = ResolveCommand(cmd, out result);
+            CommandDelegate[] handlers;
+            string module;
+            lock (m_treeLock)
+            {
+                CommandInfo ci = ResolveCommand(cmd, out result);
+                if (ci == null || ci.fn.Count == 0)
+                    return new string[0];
 
-            if (ci == null)
-                return new string[0];
+                // Run a copy: a handler, or a region coming back from a restart, may register the command again.
+                handlers = ci.fn.ToArray();
+                module = ci.module;
+            }
 
-            if (ci.fn.Count == 0)
-                return new string[0];
-
-            foreach (CommandDelegate fn in ci.fn)
+            foreach (CommandDelegate fn in handlers)
             {
                 if (fn != null)
-                    fn(ci.module, result);
+                    fn(module, result);
                 else
                     return new string[0];
             }
@@ -502,6 +528,13 @@ namespace OpenSim.Framework.Console
         }
 
         public XmlElement GetXml(XmlDocument doc)
+        {
+            // [Confluence] Tranquillity #771: the command tree is read under its lock, as every other reader does
+            lock (m_treeLock)
+                return GetXmlLocked(doc);
+        }
+
+        private XmlElement GetXmlLocked(XmlDocument doc)
         {
             CommandInfo help = (CommandInfo)((Dictionary<string, object>)tree["help"])[String.Empty];
             ((Dictionary<string, object>)tree["help"]).Remove(string.Empty);
@@ -575,6 +608,12 @@ namespace OpenSim.Framework.Console
         }
 
         public void FromXml(XmlElement root, CommandDelegate fn)
+        {
+            lock (m_treeLock)
+                FromXmlLocked(root, fn);
+        }
+
+        private void FromXmlLocked(XmlElement root, CommandDelegate fn)
         {
             CommandInfo help = (CommandInfo)((Dictionary<string, object>)tree["help"])[String.Empty];
             ((Dictionary<string, object>)tree["help"]).Remove(string.Empty);
@@ -720,7 +759,7 @@ namespace OpenSim.Framework.Console
     /// </summary>
     public class CommandConsole : ConsoleBase, ICommandConsole
     {
-        //        private static readonly ILog m_log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
+        private static readonly ILog s_log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
 
         public event OnOutputDelegate OnOutput;
         public static event OnCntrCCelegate OnCntrC;
@@ -749,6 +788,9 @@ namespace OpenSim.Framework.Console
             OnOutput?.Invoke(text);
         }
 
+        /// <inheritdoc/>
+        public bool InputEnded { get; protected set; }
+
         /// <summary>
         /// Display a command prompt on the console and wait for user input
         /// </summary>
@@ -758,6 +800,27 @@ namespace OpenSim.Framework.Console
 
             if (line != String.Empty)
                 Output("Invalid command");
+        }
+
+        /// <summary>
+        /// Runs a command line typed at this console and returns the command as it was resolved, or an empty array when
+        /// the line is not a command. A command that fails, as many do on a missing or bad argument, is reported in one
+        /// warning (the stack trace at debug) and counts as run, so the prompt goes on.
+        /// </summary>
+        protected string[] RunTypedCommand(string commandLine)
+        {
+            string[] parts = Parser.Parse(commandLine);
+            try
+            {
+                return Commands.Resolve(parts);
+            }
+            catch (Exception e)
+            {
+                Exception error = e is System.Reflection.TargetInvocationException && e.InnerException != null ? e.InnerException : e;
+                s_log.WarnFormat("[CONSOLE]: \"{0}\" failed: {1}", commandLine?.Trim(), error.Message);
+                s_log.Debug(string.Format("[CONSOLE]: \"{0}\" failed", commandLine?.Trim()), error);
+                return parts.Length > 0 ? parts : new[] { commandLine };
+            }
         }
 
         public void RunCommand(string cmd)
@@ -771,9 +834,14 @@ namespace OpenSim.Framework.Console
             System.Console.Write("{0}", p);
             string cmdinput = System.Console.ReadLine();
 
+            // [Confluence] Tranquillity #756: null is the end of the input (stdin closed, or /dev/null): nothing more
+            // will be read.
+            if (cmdinput == null)
+                InputEnded = true;
+
             if (isCommand)
             {
-                string[] cmd = Commands.Resolve(Parser.Parse(cmdinput));
+                string[] cmd = RunTypedCommand(cmdinput);
 
                 if (cmd.Length != 0)
                 {

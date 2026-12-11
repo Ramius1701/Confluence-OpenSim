@@ -137,7 +137,7 @@ namespace OpenSim.Framework
                 if (!File.Exists(filename)) // New region config request
                 {
                     IniConfigSource newFile = new IniConfigSource();
-                    ReadNiniConfig(newFile, configName);
+                    ReadNiniConfig(newFile, configName, filename);
 
                     newFile.Save(filename);
 
@@ -451,12 +451,25 @@ namespace OpenSim.Framework
             m_extraSettings[keylower] = value;
         }
 
-        private void ReadNiniConfig(IConfigSource source, string name)
+        /// <param name="regionFile">The region file being created, when there is none yet; named in the error when
+        /// nobody can be asked for the region's name.</param>
+        private void ReadNiniConfig(IConfigSource source, string name, string regionFile = null)
         {
             bool creatingNew = false;
 
             if (source.Configs.Count == 0)
             {
+                // A region needs a name, and its default here is empty: with nobody to answer, asking again would get the
+                // same empty answer forever.
+                if (name.Trim().Length == 0 && !MainConsole.Instance.CanPrompt)
+                {
+                    throw new InvalidOperationException(
+                        "There is no region configuration" + (regionFile == null ? "" : $" ({regionFile} does not exist)") +
+                        ", and this console has no input to ask for a region name (started with --background, as a " +
+                        "service, or with input redirected). Create the region file (see Regions/Regions.ini.example), " +
+                        "or start the server once from a terminal to answer the questions.");
+                }
+
                 MainConsole.Instance.Output("=====================================\n");
                 MainConsole.Instance.Output("We are now going to ask a couple of questions about your region.\n");
                 MainConsole.Instance.Output("You can press 'enter' without typing anything to use the default\n");
@@ -892,10 +905,53 @@ namespace OpenSim.Framework
 
                 source.Save(filename);
 
+                // Deleting the region later takes it out of this file again.
+                RegionFile = filename;
+
                 return;
             }
             else
                 throw new Exception("Invalid file type for region persistence.");
+        }
+
+        /// <summary>
+        /// [Confluence] Tranquillity #767. Take this region out of the file it was loaded from or saved to, so it is not
+        /// loaded at the next start.
+        /// </summary>
+        /// <remarks>
+        /// An .xml region file holds one region and is deleted. In an .ini file the region's section is removed, and the
+        /// file is deleted when no section is left.
+        /// </remarks>
+        /// <returns>Whether the region was in its file and was taken out.</returns>
+        /// <exception cref="IOException">The file could not be read or written.</exception>
+        public bool RemoveFromRegionFile()
+        {
+            if (string.IsNullOrEmpty(RegionFile) || !File.Exists(RegionFile))
+                return false;
+
+            if (RegionFile.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(RegionFile);
+                return true;
+            }
+
+            if (!RegionFile.EndsWith(".ini", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            IniConfigSource source = new IniConfigSource(RegionFile);
+            IConfig section = source.Configs[RegionName];
+            if (section == null)
+                return false;
+
+            // The collection removes the section it is given; a name matches nothing.
+            source.Configs.Remove(section);
+
+            if (source.Configs.Count == 0)
+                File.Delete(RegionFile);
+            else
+                source.Save(RegionFile);
+
+            return true;
         }
 
         public void loadConfigurationOptionsFromMe()

@@ -287,9 +287,7 @@ namespace OpenSim.Region.CoreModules.Avatar.Inventory.Archiver
 //                iarPath, iarPathExisting);
 
             string iarPathToCreate = iarPath.Substring(iarPathExisting.Length);
-            CreateFoldersForPath(destFolder, iarPathExisting, iarPathToCreate, resolvedFolders, loadedNodes);
-
-            return destFolder;
+            return CreateFoldersForPath(destFolder, iarPathExisting, iarPathToCreate, resolvedFolders, loadedNodes);
         }
 
         /// <summary>
@@ -388,7 +386,8 @@ namespace OpenSim.Region.CoreModules.Avatar.Inventory.Archiver
         /// <param name="loadedNodes">
         /// Track the inventory nodes created.
         /// </param>
-        protected void CreateFoldersForPath(
+        /// <returns>The last folder created, or destFolder if nothing was created</returns>
+        protected InventoryFolderBase CreateFoldersForPath(
             InventoryFolderBase destFolder,
             string iarPathExisting,
             string iarPathToReplicate,
@@ -396,6 +395,7 @@ namespace OpenSim.Region.CoreModules.Avatar.Inventory.Archiver
             Dictionary<UUID, InventoryNodeBase> loadedNodes)
         {
             string[] rawDirsToCreate = iarPathToReplicate.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            bool createdAny = false;
 
             for (int i = 0; i < rawDirsToCreate.Length; i++)
             {
@@ -405,7 +405,17 @@ namespace OpenSim.Region.CoreModules.Avatar.Inventory.Archiver
                     = rawDirsToCreate[i].LastIndexOf(
                         ArchiveConstants.INVENTORY_NODE_NAME_COMPONENT_SEPARATOR);
                 if(identicalNameIdentifierIndex < 0)
+                {
+                    // [Confluence] Tranquillity #763: not an IAR folder name (name__id). Its contents go in the folder
+                    // above it. Record that, so the rest of the path resolves the same way for every entry and this is
+                    // reported once.
+                    iarPathExisting += rawDirsToCreate[i] + "/";
+                    m_log.WarnFormat(
+                        "[INVENTORY ARCHIVER]: Archive folder {0} has no {1}<id> suffix and is not recreated; its contents go in {2}",
+                        iarPathExisting, ArchiveConstants.INVENTORY_NODE_NAME_COMPONENT_SEPARATOR, destFolder?.Name);
+                    resolvedFolders[iarPathExisting] = destFolder;
                     continue;
+                }
 
                 string newFolderName = rawDirsToCreate[i].Remove(identicalNameIdentifierIndex);
 
@@ -423,9 +433,12 @@ namespace OpenSim.Region.CoreModules.Avatar.Inventory.Archiver
                 m_log.DebugFormat("[INVENTORY ARCHIVER]: Created folder {0} from IAR", iarPathExisting);
                 resolvedFolders[iarPathExisting] = destFolder;
 
-                if (0 == i)
+                if (!createdAny)
                     loadedNodes[destFolder.ID] = destFolder;
+                createdAny = true;
             }
+
+            return destFolder;
         }
 
         /// <summary>
