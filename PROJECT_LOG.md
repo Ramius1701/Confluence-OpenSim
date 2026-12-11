@@ -30287,6 +30287,27 @@ load), #631 (a child part move dropped its terse update) and #639 (login over a 
 Held: #641 (AIS rework, 1131 lines) needs Tranquillity's AIS module (#207, Sept, not ported here) and adds inventory and
 RegionStore columns. Open PRs #642-#665 sized; #654 (llReturnObjects, 620 lines), #656 (llTransferOwnership, 223), #658
 (object mail across simulators, 353, new table) and #659 (friends status queue, 752) are the large ones.
+## PhysX module brought up to date from Outworldz (2026-12-12)
+
+The PhysX module came to us from opensim-master (0acb9f4e65, Fred Beckhusen's donation, 2026-12-06), which took it from
+Outworldz/Opensimulator_Physx at 729be21 (11-29). The donor has moved on since: live sea waves (PhysXWavesRpc:
+`physx_set_waves` XML-RPC, waves sent to child agents too, SimulatorFeatures answered per request), boat wakes and
+splash ripples (PhysXWake, generic message `PhysXWake` that the DreamStorm viewer draws), joints (PhysXJoints,
+PhysXJointScript: rope bridges and chains, LSL module functions physxJoin/physxAnchor/physxChain..., saved in the
+prims' DynAttrs, no schema), the 12-09 crash fix for prims without joint data. Three-way merged (base 729be21, ours =
+opensim-master's copy, theirs = Outworldz HEAD): all files clean except PhysXScene, which takes the donor's file with
+Ubit's two keepers: `ScriptWaterHeightAt` is not an override (our PhysicsScene has no such virtual), and the
+get-the-wave-viewer dialog Ubit removed as intrusive (3bb69f4628) is kept but off by default (`WaveViewerWarning`).
+Ubit's static PhysXWaves feature (db8ff146f1) is replaced by the donor's per-request handler, which live waves need.
+Ubit's Linux/macOS capsule-layout workaround (d31a6dc5ee, PhysXApi) merged in cleanly. prebuild: PhysX now
+references OpenSim.Framework.Servers, .Servers.HttpServer and XMLRPC.
+
+Tests: the donor's own suite (Test_OpenSim_Physics, NUnit, run from a scratch copy retargeted to net10 against our bin):
+95 of 96 pass. PlankOnAFreeJointHangsDownLikeAPendulum fails at 100.16-100.42 vs 100 +/- 0.15 (the plank is still
+swinging after 6 s); it varies run to run (the harness sleeps 20 ms per step) and our code is the donor's on Windows, so
+it is the donor's test, not the merge. Joint functions register through IScriptModuleComms, which YEngine serves and
+Phlox does not yet. No Casperia region runs PhysX.
+
 ## Tranquillity batch (2026-12-11)
 Ported #622 #630 #642 #643 #644 #646 #647 #649-#653 #669-#673 #680 #682 #684 #687 #691 #695 #705 #707 #718 #719 #721
 #744 (object rights for friends, derez, estate bans, physical_prim off, sensors, YEngine event stats, caps SSL host,

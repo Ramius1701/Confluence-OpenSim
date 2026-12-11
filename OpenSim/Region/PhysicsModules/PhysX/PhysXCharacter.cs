@@ -257,6 +257,16 @@ namespace OpenSim.Region.PhysicsModule.PhysX
 
             bool onObject = ReportObjectContacts(stepVelocity, dt);
 
+            // A controller never weighs on what it stands on. On a jointed body, a bridge
+            // plank, push down with the avatar's weight at its feet, so the bridge dips and
+            // sways under it. Only jointed bodies: a boat's vehicle settings already work.
+            if (m_standingOn != null && m_groundContact && !m_flying && m_scene.AvatarWeight &&
+                m_standingOn.Root.IsDynamic && m_scene.Joints != null && m_scene.Joints.IsJointed(m_standingOn))
+            {
+                Vector3 feet = new Vector3(m_position.X, m_position.Y, m_position.Z - m_size.Z * 0.5f);
+                m_standingOn.AddForceAtWorldPoint(new Vector3(0f, 0f, Mass * gravity), feet);
+            }
+
             if (m_eventSubscription > 0)
             {
                 if (m_collidingGround && !onObject)
@@ -351,8 +361,11 @@ namespace OpenSim.Region.PhysicsModule.PhysX
 
                 // A dynamic prim whose centre is above the feet is beside the
                 // avatar, not underfoot, even when small enough to look "below":
-                // walking into it pushes it along at up to walking speed.
-                if (prim.IsDynamic && prim.Position.Z > feetZ && !m_flying)
+                // walking into it pushes it along at up to walking speed. Not a
+                // jointed plank under the avatar: tilted by the avatar's weight its
+                // centre can rise above the feet, and pushing it would drop the weight.
+                bool plankUnderfoot = below && m_scene.Joints != null && m_scene.Joints.IsJointed(prim);
+                if (prim.IsDynamic && prim.Position.Z > feetZ && !m_flying && !plankUnderfoot)
                 {
                     Vector3 away = -Vector3.Normalize(new Vector3(toAvatar.X, toAvatar.Y, 0f) + new Vector3(0f, 0f, 0.0001f));
                     float speed = Vector3.Dot(new Vector3(m_targetVelocity.X, m_targetVelocity.Y, 0f), away);

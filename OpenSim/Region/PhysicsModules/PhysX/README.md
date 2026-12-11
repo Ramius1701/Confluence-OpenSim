@@ -86,7 +86,7 @@ All settings are optional. Put them in a `[PhysX]` section:
     ; On a waves region, a visitor whose viewer does not draw the waves gets a popup
     ; with a download button, once per visit. A viewer draws them when its name
     ; (as sent at login) contains one of WaveViewerNames.
-    WaveViewerWarning = true
+    WaveViewerWarning = false
     WaveViewerNames = DreamStorm,Water
     WaveViewerUrl = https://github.com/Outworldz/DreamStorm/releases
     WaveViewerMessage = This region uses the DreamStorm viewer to make water. Download it here:
@@ -98,6 +98,16 @@ All settings are optional. Put them in a `[PhysX]` section:
     FloatByDensity = false
     ; Water density, kg/m^3. Sea water is 1025, fresh water 1000.
     WaterDensity = 1025
+
+    ; Wakes: a physical object moving across the water faster than 1 m/s leaves a
+    ; V-shaped wake, and one dropped in makes a ring of ripples. Other floating
+    ; objects (FloatByDensity) and boat vehicles rock in them; the object that made
+    ; a wake does not feel it. Works on a flat sea as well as with Waves.
+    Wakes = true
+    ; Wake height multiplier, 0..5. 0 turns wakes off.
+    WakeScale = 1.0
+    ; Seconds a wake ring lasts.
+    WakeLife = 20
 ```
 
 An out-of-range `WorkerThreads` value is clamped, and the log shows a warning.
@@ -105,6 +115,34 @@ An out-of-range `WorkerThreads` value is clamped, and the log shows a warning.
 Waves are computed from grid-wide position and the clock, so neighbouring
 regions with the same settings meet at their border. Viewers still draw flat
 water; only the physics moves.
+
+### Wakes
+
+A floating object near the water is checked every step. When it falls in at
+over 2 m/s it drops a splash "ping"; while it moves across the water faster
+than 1 m/s it drops a wake ping every 0.25 s. Each ping spreads out as a ring
+wave that fades out over `WakeLife`. The rings from a moving boat add up to a
+V wake 15-19 degrees each side, close to a real Kelvin wake. Wake height grows
+with the hull's length and speed: a 10 m boat at 6 m/s leaves one about 0.4 m
+high; a 0.5 m prim dropped in makes ripples about 0.1 m high. A region keeps at
+most 256 pings; a new one replaces the oldest. Wakes stay in the region that
+made them. Viewers draw flat water for now; only the physics feels the wake.
+
+### Changing the waves while the region runs
+
+XML-RPC method `physx_set_waves` on the instance's HTTP port (the RemoteAdmin
+port) changes the sea with no restart. One struct of parameters:
+
+- `password`: the instance's `[RemoteAdmin] access_password` (required; an empty
+  password in the ini turns the method off)
+- `height`: metres, 0..10 (0 = flat sea, also turns waves on from flat)
+- `style`: 0 = swell .. 1 = choppy
+- `region_uuid`: optional; left out, every PhysX region in that OpenSim process changes
+
+It replies `{success, regions, message}`. The change is live only: a restart goes
+back to the ini. Viewers in the region get a generic message `PhysXWaves` with
+`[height, style, direction]` so a patched viewer can redraw at once; arrivals get
+the same numbers from SimulatorFeatures `OpenSimExtras.PhysXWaves`.
 
 ## Speed
 
