@@ -30309,3 +30309,22 @@ needs Tranquillity's server host) ported, 43 pass. A full run failed the 6 OSSL_
 built OSSL_Api without the YEngineProcessState gate, so the first OSSL test of the run set their threat level. They now
 take the gate like SchedulerHarness.
 Next review points: tranquillity/develop 8e80663fc2, opensim-master 564b42e77f (both 12-10).
+## Tranquillity release/v1.2 open PRs (2026-12-11)
+Taken before the 12-11 deploy so one relaunch carries both batches (owner: one deploy, less downtime). These PRs target
+release/v1.2 and were still open; diffed against their merge base with that branch. When they merge, diff what lands
+against what we took.
+- #756 console with no terminal: a closed stdin ends input instead of a prompt loop; estate owner/estate setup stops
+  with an error instead of asking forever when nobody can answer. Tranquillity's *ConsoleRunnerService files n/a.
+- #762 a late child agent of a logged-out session is refused instead of closing the next login's presence.
+- #763 IAR load: a folder name without __id puts its contents in the folder above, once. #764 was already fixed here
+  (our ExtractPlainPathFromIarPath skips such names); its tests ported as a check.
+- #765 tar reader: pax/ustar long paths and GNU long names. #766 OAR save writes .part and moves it over only when
+  complete; a failed save is one error line.
+- #767 delete-region really removes the region from its .ini (Nini's Configs.Remove(name) removed nothing), so it does
+  not come back at the next start.
+- #768-#770 RemoteAdmin: failures say so, enabled_methods tolerates spaces/unknown names, save/load xml use the region
+  asked for. #771 the command tree's XML read/write take its lock. #772 a failing command is one warning line.
+- #774 llEmail: SMTP limits are the configured ones and the daily limit no longer runs dry.
+Porter left three exception-first log calls (Scene, OpenSimBase, CommandConsole) and one MS logger; fixed for log4net.
+Tests ported: TarArchiveReaderTests, ArchiveConstantsTests, CommandTreeChangeTests, EmailRateLimitTests (21 pass).
+EmailThrottleTests not ported (calls internal members of CoreModules).
