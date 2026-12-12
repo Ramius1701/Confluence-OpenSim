@@ -11119,8 +11119,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                     StringBuilder regionRows = new StringBuilder();
                     foreach (UUID regionID in m_EstateDataService.GetRegions(estateID))
                     {
-                        GridRegion region = m_GridService?.GetRegionByUUID(UUID.Zero, regionID);
-                        string regionName = region != null ? region.RegionName : regionID.ToString();
+                        string regionName = EstateRegionName(regionID);
                         bool isUnlisted = m_GridService != null
                                 && (m_GridService.GetRegionFlags(UUID.Zero, regionID) & (int)OpenSim.Framework.RegionFlags.Unlisted) != 0;
                         regionRows.Append("<li><label><input type=\"checkbox\" name=\"unlisted_")
@@ -11373,6 +11372,27 @@ namespace OpenSim.Server.Handlers.WebInterface
         // wants only some of an estate's regions members-only moves those into an estate of their own. Admin-only
         // because it moves a region out of its owner's hands. The running region keeps the estate it loaded until
         // it restarts.
+        // [Confluence] (2026-12-12) A region's name for the estate pages, online or not. Robust drops a region's
+        // record when it shuts down (DeleteOnUnregister), so an offline region was shown by UUID only. The name is
+        // saved in the grid settings store each time the region is seen running, and that saved name is used while
+        // it is down. A region never seen running since this was added still shows its UUID.
+        private const string RegionNameSettingPrefix = "RegionName.";
+
+        private string EstateRegionName(UUID regionID)
+        {
+            GridRegion region = m_GridService?.GetRegionByUUID(UUID.Zero, regionID);
+            string key = RegionNameSettingPrefix + regionID;
+            if (region != null && !string.IsNullOrEmpty(region.RegionName))
+            {
+                if (m_GridSettingsService != null && m_GridSettingsService.Get(key) != region.RegionName)
+                    m_GridSettingsService.Set(key, region.RegionName);
+                return region.RegionName;
+            }
+
+            string saved = m_GridSettingsService?.Get(key);
+            return string.IsNullOrEmpty(saved) ? regionID.ToString() : saved + " (offline)";
+        }
+
         private string MoveRegionForms(EstateSettings estate)
         {
             List<UUID> regions = m_EstateDataService.GetRegions((int)estate.EstateID);
@@ -11396,8 +11416,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                     + "Restart the region afterwards: a running region keeps the estate it started with.</p><ul>");
             foreach (UUID regionID in regions)
             {
-                GridRegion region = m_GridService?.GetRegionByUUID(UUID.Zero, regionID);
-                string regionName = region != null ? region.RegionName : regionID.ToString();
+                string regionName = EstateRegionName(regionID);
                 html.Append("<li><form method=\"post\" action=\"").Append(BasePath).Append("/admin/estates/move-region\" style=\"display:inline\">")
                     .Append("<input type=\"hidden\" name=\"estate_id\" value=\"").Append(estate.EstateID).Append("\">")
                     .Append("<input type=\"hidden\" name=\"region_id\" value=\"").Append(regionID).Append("\">")
@@ -11427,8 +11446,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                         && UUID.TryParse(FormValue(form, "region_id"), out UUID regionID))
                 {
                     EstateSettings target = m_EstateDataService.LoadEstateSettings(toID);
-                    GridRegion region = m_GridService?.GetRegionByUUID(UUID.Zero, regionID);
-                    string regionName = region != null ? region.RegionName : regionID.ToString();
+                    string regionName = EstateRegionName(regionID);
                     if (toID == fromID)
                         message = "That region is already in this estate.";
                     else if (target == null || target.EstateID == 0)

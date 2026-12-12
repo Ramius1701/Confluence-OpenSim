@@ -30296,6 +30296,11 @@ grid admin, a "Move a region to another estate" list: a target-estate dropdown a
 region's estate_map row) and logs who moved what. The page says to restart the region: a running region keeps the
 estate it loaded. Admin-only (moves a region out of its owner's estate); not offered on /myestates.
 
+Same day: the estate pages showed only UUIDs while the regions were down (Robust deletes an offline region's record,
+DeleteOnUnregister). EstateRegionName saves each region's name in the grid settings store (`RegionName.<uuid>`) whenever
+it is seen running and shows the saved name, marked (offline), while it is down. A region not seen since still shows
+its UUID.
+
 ## PhysX module brought up to date from Outworldz (2026-12-12)
 
 The PhysX module came to us from opensim-master (0acb9f4e65, Fred Beckhusen's donation, 2026-12-06), which took it from
