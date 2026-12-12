@@ -1074,6 +1074,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                     case BasePath + "/admin/estates/region-visibility":
                         HandleAdminEstatesRegionVisibility(request, response);
                         break;
+                    case BasePath + "/admin/estates/move-region":
+                        HandleAdminEstatesMoveRegion(request, response);
+                        break;
                     case BasePath + "/admin/estates/managers":
                         HandleAdminEstatesListAction(request, response, "managers");
                         break;
@@ -11135,6 +11138,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                             + "<ul>" + regionRows.ToString() + "</ul>"
                             + "<button type=\"submit\">Save Visibility</button>"
                             + "</form>"
+                            + ((session.IsAdmin && !isPersonalView) ? MoveRegionForms(estate) : string.Empty)
                             + "<h2>Settings</h2>"
                             + "<form method=\"post\" action=\"" + BasePath + "/admin/estates/update\">"
                             + "<input type=\"hidden\" name=\"estate_id\" value=\"" + estate.EstateID + "\">"
@@ -11364,11 +11368,91 @@ namespace OpenSim.Server.Handlers.WebInterface
             response.Redirect(BasePath + "/admin/estates?id=" + Uri.EscapeDataString(estateIdParam) + "&message=" + Uri.EscapeDataString(message), HttpStatusCode.Redirect);
         }
 
+        // [Confluence] (2026-12-12) Admin-only: move a region from this estate to another one, the web form for the
+        // console's "estate link region". Each estate has its own access lists, bans and managers, so an owner who
+        // wants only some of an estate's regions members-only moves those into an estate of their own. Admin-only
+        // because it moves a region out of its owner's hands. The running region keeps the estate it loaded until
+        // it restarts.
+        private string MoveRegionForms(EstateSettings estate)
+        {
+            List<UUID> regions = m_EstateDataService.GetRegions((int)estate.EstateID);
+            List<int> others = m_EstateDataService.GetEstatesAll().FindAll(id => id != (int)estate.EstateID);
+            if (regions.Count == 0 || others.Count == 0)
+                return string.Empty;
+
+            StringBuilder options = new StringBuilder();
+            foreach (int id in others)
+            {
+                EstateSettings other = m_EstateDataService.LoadEstateSettings(id);
+                if (other == null || other.EstateID == 0)
+                    continue;
+                options.Append("<option value=\"").Append(id).Append("\">").Append(Html(other.EstateName)).Append("</option>");
+            }
+            if (options.Length == 0)
+                return string.Empty;
+
+            StringBuilder html = new StringBuilder("<h2>Move a region to another estate</h2>"
+                    + "<p class=\"news-meta\">The region takes the other estate's access list, bans, managers and settings. "
+                    + "Restart the region afterwards: a running region keeps the estate it started with.</p><ul>");
+            foreach (UUID regionID in regions)
+            {
+                GridRegion region = m_GridService?.GetRegionByUUID(UUID.Zero, regionID);
+                string regionName = region != null ? region.RegionName : regionID.ToString();
+                html.Append("<li><form method=\"post\" action=\"").Append(BasePath).Append("/admin/estates/move-region\" style=\"display:inline\">")
+                    .Append("<input type=\"hidden\" name=\"estate_id\" value=\"").Append(estate.EstateID).Append("\">")
+                    .Append("<input type=\"hidden\" name=\"region_id\" value=\"").Append(regionID).Append("\">")
+                    .Append(Html(regionName)).Append(" &rarr; <select name=\"target_estate_id\" style=\"width:auto;display:inline\">")
+                    .Append(options).Append("</select> <button type=\"submit\">Move</button></form></li>");
+            }
+            return html.Append("</ul>").ToString();
+        }
+
+        private void HandleAdminEstatesMoveRegion(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            WebSession session = GetSession(request);
+            if (session == null || !session.IsAdmin || m_EstateDataService == null)
+            {
+                response.StatusCode = (int)HttpStatusCode.Forbidden;
+                return;
+            }
+
+            string message = "Nothing was moved.";
+            string estateIdParam = string.Empty;
+            if (request.HttpMethod == "POST")
+            {
+                Dictionary<string, string> form = ReadForm(request);
+                estateIdParam = FormValue(form, "estate_id");
+                if (int.TryParse(estateIdParam, out int fromID)
+                        && int.TryParse(FormValue(form, "target_estate_id"), out int toID)
+                        && UUID.TryParse(FormValue(form, "region_id"), out UUID regionID))
+                {
+                    EstateSettings target = m_EstateDataService.LoadEstateSettings(toID);
+                    GridRegion region = m_GridService?.GetRegionByUUID(UUID.Zero, regionID);
+                    string regionName = region != null ? region.RegionName : regionID.ToString();
+                    if (toID == fromID)
+                        message = "That region is already in this estate.";
+                    else if (target == null || target.EstateID == 0)
+                        message = "The estate to move it to was not found.";
+                    else if (!m_EstateDataService.GetRegions(fromID).Contains(regionID))
+                        message = "That region is not in this estate.";
+                    else if (!m_EstateDataService.LinkRegion(regionID, toID))
+                        message = "Could not move " + regionName + ".";
+                    else
+                    {
+                        m_log.InfoFormat("[WEB INTERFACE]: {0} moved region {1} ({2}) from estate {3} to estate {4} ({5})",
+                            session.PrincipalID, regionName, regionID, fromID, toID, target.EstateName);
+                        message = regionName + " moved to " + target.EstateName + ". Restart the region so it uses the new estate.";
+                        estateIdParam = toID.ToString();
+                    }
+                }
+            }
+
+            response.Redirect(BasePath + "/admin/estates?id=" + Uri.EscapeDataString(estateIdParam) + "&message=" + Uri.EscapeDataString(message), HttpStatusCode.Redirect);
+        }
+
         // Admin-only: creates a brand new estate with no regions attached yet
-        // (regions get linked to it separately, same as stock OpenSim/
-        // WhiteCore-Dev - LinkRegion isn't exposed here since region-to-
-        // estate assignment normally happens at region setup time, not
-        // after the fact from a web form).
+        // (move regions into it with the "Move a region to another estate"
+        // form on an estate's page, or "estate link region" on the console).
         private void HandleAdminEstatesCreate(IOSHttpRequest request, IOSHttpResponse response)
         {
             WebSession session = GetSession(request);

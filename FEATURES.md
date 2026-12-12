@@ -157,7 +157,9 @@ alongside the existing support-ticket system.
   an online resident; admin-set password reset; login-as-user for
   support.
 - Estate management — create estates, edit settings, manage
-  managers/access/ban/group lists.
+  managers/access/ban/group lists, and move a region to another estate
+  (admin only; the region restarts to use it), so only some of an
+  estate's regions can be made members-only.
 - Grid-wide group oversight — list every group, moderate
   visibility/enrollment flags, delete a group.
 - Abuse report review — a real editable queue, not read-only:

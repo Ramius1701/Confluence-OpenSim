@@ -30287,6 +30287,15 @@ load), #631 (a child part move dropped its terse update) and #639 (login over a 
 Held: #641 (AIS rework, 1131 lines) needs Tranquillity's AIS module (#207, Sept, not ported here) and adds inventory and
 RegionStore columns. Open PRs #642-#665 sized; #654 (llReturnObjects, 620 lines), #656 (llTransferOwnership, 223), #658
 (object mail across simulators, 353, new table) and #659 (friends status queue, 752) are the large ones.
+## WebUI: move a region to another estate (2026-12-12)
+
+Owner: estate access lists, bans and managers apply to every region of an estate, and the admin estates page could create
+an estate but not put a region in it (only the console's `estate link region` could). Each estate's page now has, for a
+grid admin, a "Move a region to another estate" list: a target-estate dropdown and Move per region, posting to
+/admin/estates/move-region, which checks the region is in the estate, calls IEstateDataService.LinkRegion (replaces the
+region's estate_map row) and logs who moved what. The page says to restart the region: a running region keeps the
+estate it loaded. Admin-only (moves a region out of its owner's estate); not offered on /myestates.
+
 ## PhysX module brought up to date from Outworldz (2026-12-12)
 
 The PhysX module came to us from opensim-master (0acb9f4e65, Fred Beckhusen's donation, 2026-12-06), which took it from
