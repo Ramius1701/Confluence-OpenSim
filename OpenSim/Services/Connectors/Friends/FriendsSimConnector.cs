@@ -100,7 +100,7 @@ namespace OpenSim.Services.Connectors.Friends
             return Call(region, sendData);
         }
 
-        public bool FriendshipTerminated(GridRegion region, UUID userID, UUID friendID)
+        public virtual bool FriendshipTerminated(GridRegion region, UUID userID, UUID friendID)
         {
             Dictionary<string, object> sendData = new Dictionary<string, object>();
             //sendData["VERSIONMIN"] = ProtocolVersions.ClientProtocolVersionMin.ToString();

@@ -131,6 +131,7 @@ namespace OpenSim.Services.Interfaces
         bool StatusNotify(UUID userID, UUID friendID, bool online);
         bool LocalFriendshipOffered(UUID toID, GridInstantMessage im);
         bool LocalFriendshipApproved(UUID userID, string userName, UUID friendID);
+        bool LocalFriendshipTerminated(UUID userID, UUID exfriendID);
     }
 
     public interface IHGFriendsService

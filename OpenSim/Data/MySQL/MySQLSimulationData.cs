@@ -685,13 +685,18 @@ namespace OpenSim.Data.MySQL
                     {
                         dbcon.Open();
 
+                        // [Confluence] (2026-12-13, Tranquillity #747) The delete and the insert run in one transaction:
+                        // a failed insert used to leave the region with no stored terrain at all.
+                        using (MySqlTransaction transaction = dbcon.BeginTransaction())
                         using (MySqlCommand cmd = dbcon.CreateCommand())
                         {
+                            cmd.Transaction = transaction;
                             cmd.CommandText = "delete from terrain where RegionUUID = ?RegionUUID";
                             cmd.Parameters.AddWithValue("RegionUUID", regionID.ToString());
 
                             using (MySqlCommand cmd2 = dbcon.CreateCommand())
                             {
+                                cmd2.Transaction = transaction;
                                 try
                                 {
                                     cmd2.CommandText = "insert into terrain (RegionUUID, " +
@@ -704,10 +709,12 @@ namespace OpenSim.Data.MySQL
 
                                     ExecuteNonQuery(cmd);
                                     ExecuteNonQuery(cmd2);
+                                    transaction.Commit();
                                 }
                                 catch (Exception e)
                                 {
-                                    m_log.ErrorFormat(e.ToString());
+                                    try { transaction.Rollback(); } catch { }
+                                    m_log.Error(string.Format("[REGION DB]: storing terrain for {0} failed; the stored terrain is kept", regionID), e);
                                 }
                             }
                         }
@@ -733,13 +740,18 @@ namespace OpenSim.Data.MySQL
                     {
                         dbcon.Open();
 
+                        // [Confluence] (2026-12-13, Tranquillity #747) The delete and the insert run in one transaction:
+                        // a failed insert used to leave the region with no stored bakedterrain at all.
+                        using (MySqlTransaction transaction = dbcon.BeginTransaction())
                         using (MySqlCommand cmd = dbcon.CreateCommand())
                         {
+                            cmd.Transaction = transaction;
                             cmd.CommandText = "delete from bakedterrain where RegionUUID = ?RegionUUID";
                             cmd.Parameters.AddWithValue("RegionUUID", regionID.ToString());
 
                             using (MySqlCommand cmd2 = dbcon.CreateCommand())
                             {
+                                cmd2.Transaction = transaction;
                                 try
                                 {
                                     cmd2.CommandText = "insert into bakedterrain (RegionUUID, " +
@@ -752,10 +764,12 @@ namespace OpenSim.Data.MySQL
 
                                     ExecuteNonQuery(cmd);
                                     ExecuteNonQuery(cmd2);
+                                    transaction.Commit();
                                 }
                                 catch (Exception e)
                                 {
-                                    m_log.ErrorFormat(e.ToString());
+                                    try { transaction.Rollback(); } catch { }
+                                    m_log.Error(string.Format("[REGION DB]: storing bakedterrain for {0} failed; the stored bakedterrain is kept", regionID), e);
                                 }
                             }
                         }
