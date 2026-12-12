@@ -140,6 +140,13 @@ http, so the encrypted handshake fails before any request is sent, and nothing r
 log. Aurora shows it as "network error: error sending request". Use `https://<host>/` (the proxy's port 443) or
 `http://<host>:8002/`, never the two mixed.
 
+**While the grid is down.** The WebUI runs inside Robust, so while Robust is stopped or still starting, a proxy
+in front of it has nothing to forward to and visitors get the proxy's bare 502/503 page (or a blank one). Have
+the proxy serve a page of its own instead: `doc/webserver/maintenance.html` (put your grid's name in it) and
+the lines in `doc/webserver/apache-maintenance.conf` (Apache, with the nginx equivalent). The page keeps the
+503 status and reloads every minute, so visitors reach the WebUI as soon as Robust is back. Viewers are not
+affected: they show their own message when they cannot reach the login port.
+
 ## Hypergrid behavior
 
 - **Returning home** to this grid over Hypergrid (not a fresh login) is allowed only

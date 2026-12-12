@@ -135,7 +135,9 @@ Grid mode is Robust plus regions. Start Robust first; regions register with it.
 4. The estate needs an owner that exists on the grid. Use the first-login admin account (section 6) as
    `DefaultEstateOwnerName` in an `[Estates]` block like the standalone one (without the UUID, email and
    password lines), or answer the console questions on first run.
-5. Run `OpenSim.exe` (add `-background=true -console=rest` to run headless).
+5. Run `OpenSim.exe` (add `-background=true -console=rest` to run headless). The REST console accepts no
+   login until you set your own `ConsoleUser` and a strong `ConsolePass` in `GridCommon.ini` `[Network]`
+   (the shipped defaults leave both empty on purpose).
 
 You can also provision regions from the web interface once you are logged in: **Create Region** in the
 admin area copies a template `OpenSim.ini` into its own folder and starts it. See the Deployment section

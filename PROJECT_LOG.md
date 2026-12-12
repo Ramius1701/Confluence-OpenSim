@@ -30483,3 +30483,30 @@ owners copy and rename them at setup and the grid never loads them; a local edit
 Real `.ini` files with local edits are still left alone. Upstream PR candidate: the default login and the
 empty-password check (owner OK needed).
 
+## Idle mode, faster deploys, console login, upstream #103 (2026-12-13, not deployed)
+
+- **Tranquillity #780, idle mode for empty regions** (owner: port it). Off by default (`[RegionIdle] Enabled =
+  false` in OpenSimDefaults.ini, documented in OpenSim.ini.example). New `Scene.RegionIdle.cs`; the heartbeat
+  schedules its periodic work by `ScheduleFrame` so an idle frame counts for the normal frames it stands for.
+  Adapted: Confluence has no separate login-arrival list, so a pending agent circuit (AgentCircuitManager)
+  keeps the region awake. **Confluence addition:** SimProtection (ours) would have read an idle region's
+  ~1 FPS as lag and suspended its scripts, disabled physics, or (at 0.5 FPS) shut it down as stuck. It now
+  ignores the low FPS while the region idles and for 30 s after it wakes (`IdleOrJustWoke`). Tests:
+  Tranquillity's RegionIdleTests and GetEnvRegionIdleTests (the stand-in physics test now switches physics on,
+  since opensim-master c65a5d916f; the arriving-object test checks the wake only, its scene has no entity
+  transfer module) and SimProtectionIdleTests.
+- **Deploy script** (private tools): fast by default. A live file with the build's size and timestamp is taken
+  as current; files that differ are copied and every copied file is md5-verified. `-FullVerify` does the old
+  full hash of every file on every target (owner: run it now and then). Dry run with a real code change:
+  ~3 minutes, against ~10 before.
+- **Console login**: the live console user is no longer the public default name (set in the owner's
+  `GridCommon.ini`; takes effect at each region's restart).
+- **Upstream**: opensim/opensim#103, no default remote-console login and no login without a password.
+- **WebUI while the grid is down** (owner: visitors got a blank page or a bare 502/503, since the WebUI runs
+  inside Robust behind Apache). Apache now serves a static maintenance page itself when Robust does not answer
+  (`ErrorDocument 502/503`, excluded from the proxy); it keeps the 503 status and reloads every minute. Live on
+  Casperia (config backed up, `httpd -t` OK, graceful reload, WebUI and page both verified over http and
+  https; the Robust-down case is checked at the next shutdown). For every grid: `doc/webserver/maintenance.html`
+  and `apache-maintenance.conf` (with the nginx equivalent), described in HARDENING.md. Viewers are unaffected:
+  they show their own message when the login port does not answer. SETUP.md now says the REST console needs
+  the owner's own ConsoleUser/ConsolePass.

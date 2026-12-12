@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<meta name="robots" content="noindex">
+<title>Grid down for maintenance</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: #0f1724; color: #e6edf5; }
+  main { max-width: 32rem; padding: 2rem; text-align: center; }
+  h1 { font-size: 1.6rem; margin: 0 0 1rem; }
+  p { line-height: 1.5; margin: 0 0 1rem; color: #b8c4d2; }
+  .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: #e0a030;
+         margin-right: .5rem; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+  small { color: #7f8c9b; }
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="dot" aria-hidden="true"></span><span id="grid">The grid</span> is down for maintenance</h1>
+  <p>The grid is restarting or being updated. The website and in-world logins are back as soon as it is up,
+     usually within a few minutes.</p>
+  <p><small>This page checks again every minute and takes you to the site when it is back.</small></p>
+</main>
+</body>
+</html>

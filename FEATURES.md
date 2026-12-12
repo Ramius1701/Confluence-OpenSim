@@ -922,6 +922,13 @@ NaN/Infinity before being applied.
   whole grid starting at once) were shut down before they came up. Only a region that has finished starting
   and then stays at ~0 FPS for `MinutesBeforeZeroFPSRestart` is shut down now, and the log says "shutting
   down" (it used to say "restarting", but the simulator only exits).
+- **Idle mode for empty regions** (2026-12-13, Tranquillity #780, **off by default**: `[RegionIdle] Enabled`).
+  A region with no agents, no agent on its way and nothing moving (physical objects at rest, no keyframed
+  motion) runs its heartbeat at `IdleFrameRate` (1 per second, 0.5 at the least) after `IdleAfterSeconds` (60)
+  to save CPU. Physics keeps its timestep and scripts, timers and sensors keep their timing; backups and
+  cleanup keep their schedule. Any arriving agent or object, an object becoming physical, or a script starting
+  motion wakes it at once. `show idle` on the console lists each region; `llGetEnv("region_idle")` reports it.
+  SimProtection does not treat an idle region's low FPS as lag (nor for 30 seconds after it wakes).
 
 - **A region whose physics engine did not load refuses to start** (2026-10-21), with one fatal line naming
   what `[Startup] physics` asked for: a name in the wrong case is shown with the real one (`ubode` ->
