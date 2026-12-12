@@ -30461,3 +30461,25 @@ not yet started since this deploy may show their IDs until they come up once.
 
 Still open for the owner: Tranquillity #780 (idle mode), the two config files above, deploy-script speed.
 
+## Remote console: no public default login (2026-12-13)
+
+The shipped `OpenSimDefaults.ini` (ours and opensim-master's) had an active remote-console login, user "Test"
+with the stock password, and regions running `console = rest` accept it unless the grid owner overrides it.
+`RemoteConsole` also only refused logins when the user was empty: with a user set and an empty password, an
+empty PASS got in.
+
+- `OpenSimDefaults.ini` now ships `ConsoleUser = ""` and `ConsolePass = ""`: remote console logins are refused
+  until the grid owner sets both in their own config, with a comment saying where.
+- `RemoteConsole.ReadConfig` refuses every login unless both are set, and logs a warning saying so.
+- Tests: `RemoteConsoleLoginTests` (no login without both; the configured login gets in, a wrong password does not).
+
+On the live grid, the console login set on 2026-12-08 in the live `OpenSimDefaults.ini` was moved (same value)
+to the owner's `config-include/GridCommon.ini`, which every region reads after the defaults and no deploy
+touches. That is why the 12-13 deploy skipped `OpenSimDefaults.ini` ("live has local edits"); with the login
+moved, the defaults file can be replaced again.
+
+Deploy script (`Deploy-Casperia-MoveAside.ps1`, private tools): `*.example` files are always refreshed, since
+owners copy and rename them at setup and the grid never loads them; a local edit is kept in the backup folder.
+Real `.ini` files with local edits are still left alone. Upstream PR candidate: the default login and the
+empty-password check (owner OK needed).
+

@@ -172,6 +172,15 @@ namespace OpenSim.Framework.Console
             m_UserName = netConfig.GetString("ConsoleUser", String.Empty);
             m_Password = netConfig.GetString("ConsolePass", String.Empty);
 
+            // [Confluence] (2026-12-13) No login without both a user and a password: an empty ConsolePass used to
+            // accept an empty PASS. The shipped defaults leave both empty, so the remote console stays closed until
+            // the grid owner sets their own in [Network].
+            if (m_UserName.Length == 0 || m_Password.Length == 0)
+            {
+                m_log.Warn("[REMOTE CONSOLE]: ConsoleUser and ConsolePass are not both set in [Network]; remote console logins are refused");
+                m_UserName = String.Empty;
+            }
+
             // Woefully underdocumented, this is what makes javascript
             // console clients work. Set to "*" for anywhere or (better)
             // to specific addresses.
