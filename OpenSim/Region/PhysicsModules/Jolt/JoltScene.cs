@@ -615,8 +615,10 @@ namespace OpenSim.Region.PhysicsModules.Jolt
             if (m_mesher == null)
                 m_log.LogWarning($"{LogHeader} no IMesher available - shape cooking will need it.");
 
-            // scene.PhysicsEnabled stays as the scene set it from the region's stored DisablePhysics. The module has no
-            // engine-side switch to pass it on to, and setting it here would undo a stored disable at every start.
+            // [Confluence] (2026-12-13) Switch physics on, as ubODE, BulletSim and PhysX do: since opensim-master
+            // c65a5d916f the scene no longer does it, and the region's stored DisablePhysics still wins (the scene
+            // ANDs this with it).
+            scene.PhysicsEnabled = true;
 
             // Test scaffolding of the diagnostics assembly (gated by [Startup] JoltAutoDropTest, and only when
             // [Jolt] TestCommands is true and that assembly is loaded): a few physical boxes dropped at region load.

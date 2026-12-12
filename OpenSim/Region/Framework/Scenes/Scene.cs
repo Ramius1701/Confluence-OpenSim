@@ -99,6 +99,21 @@ namespace OpenSim.Region.Framework.Scenes
         /// If false then physical objects are disabled, though collisions will continue as normal.
         /// </summary>
 
+        bool m_PhysicsEnabledOption = true;
+
+        /// <summary>
+        /// The region's own physics switch (its stored Disable Physics, inverted). A physics engine turning
+        /// PhysicsEnabled on at start does not override it; changing the region's setting at runtime sets it.
+        /// </summary>
+        // [Confluence] (2026-12-13) Settable: opensim-master c65a5d916f set it only at start, so a region that
+        // started with Disable Physics could not have physics switched back on (region tools, SimProtection)
+        // until a restart.
+        public bool PhysicsEnabledOption
+        {
+            get { return m_PhysicsEnabledOption; }
+            set { m_PhysicsEnabledOption = value; }
+        }
+
         public bool PhysicsEnabled
         {
             get
@@ -108,7 +123,7 @@ namespace OpenSim.Region.Framework.Scenes
 
             set
             {
-                m_physicsEnabled = value;
+                m_physicsEnabled = value && m_PhysicsEnabledOption;
 
                 if (PhysicsScene is IPhysicsParameters parameters)
                 {
@@ -969,7 +984,7 @@ namespace OpenSim.Region.Framework.Scenes
             // better in the future.
             m_scripts_enabled = !RegionInfo.RegionSettings.DisableScripts;
 
-            PhysicsEnabled = !RegionInfo.RegionSettings.DisablePhysics;
+            m_PhysicsEnabledOption = !RegionInfo.RegionSettings.DisablePhysics;
 
             // No OS/architecture suffix here - this feeds the viewer-facing
             // Region/Estate floater's "Version:" field (via
@@ -1289,7 +1304,7 @@ namespace OpenSim.Region.Framework.Scenes
 
             PhysicalPrims = true;
             CollidablePrims = true;
-            PhysicsEnabled = true;
+            m_PhysicsEnabledOption = true;
 
             AllowAvatarCrossing = true;
 

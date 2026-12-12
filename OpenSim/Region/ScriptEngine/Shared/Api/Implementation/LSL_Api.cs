@@ -123,7 +123,7 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
         protected bool m_waitingForScriptAnswer = false;
         protected bool m_waitingForScriptExperienceAnswer = false;
         protected bool m_automaticLinkPermission = false;
-        protected int m_notecardLineReadCharsMax = 255;
+        protected int m_notecardLineReadCharsMax = 1024;
         protected int m_scriptConsoleChannel = 0;
         protected bool m_scriptConsoleChannelEnabled = false;
         protected bool m_debuggerSafe = false;
@@ -2867,6 +2867,34 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
                     }
                 }
             }
+        }
+
+        public void llSetAgentRot( LSL_Rotation rot, LSL_Integer flags )
+        {
+            if (m_item.PermsGranter.IsZero())
+                return;
+
+            if ((m_item.PermsMask & ScriptBaseClass.PERMISSION_TRIGGER_ANIMATION) == 0)
+            {
+                Error("llSetAgentRot","PERMISSION_TRIGGER_ANIMATION permission not set");
+                return;
+            }
+
+            ScenePresence sp = World.GetScenePresence(m_item.PermsGranter);
+            if(sp is null || sp.ParentID != 0)
+                return;
+
+            Quaternion sprot = new(0,0,(float)rot.z,(float)rot.s);
+            sprot.Normalize();
+            sp.AllowMovement = false;
+            sp.Rotation = sprot;
+            sp.UpdateFlags |= (uint)PrimFlags.DieAtEdge;
+            sp.SendAvatarDataToAgentNF(sp);
+            sp.SendAgentTerseUpdate(sp);
+            sp.UpdateFlags &= ~(uint)PrimFlags.DieAtEdge;
+            sp.SendAvatarDataToAgentNF(sp);
+            sp.AllowMovement = true;
+            //sp.SendTerseUpdateToAllClients();
         }
 
         /// <summary>
@@ -17930,7 +17958,7 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
 
             if (NotecardCache.IsCached(assetID))
             {
-                return NotecardCache.GetllLine(assetID, line, 1024);
+                return NotecardCache.GetllLine(assetID, line, m_notecardLineReadCharsMax);
             }
             else
             {

@@ -206,7 +206,7 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
                     // leaveOpen: the document is loaded from the same stream below
                     using(StreamReader sr = new StreamReader(ms, Encoding.UTF8, leaveOpen: true))
                     {
-                        using (XmlTextReader reader = new XmlTextReader(sr))
+                        using (XmlTextReader reader = new(sr))
                         {
                             reader.DtdProcessing = DtdProcessing.Ignore;
                             reader.MoveToContent(); // skip possible xml declaration

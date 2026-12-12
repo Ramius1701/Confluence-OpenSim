@@ -567,6 +567,7 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api.Interfaces
                void llSetLinkGLTFOverrides(LSL_Integer link, LSL_Integer face, LSL_List overrides);
         LSL_Integer llReplaceEnvironment(LSL_Vector position, LSL_String environment, LSL_Integer track_no, LSL_Integer day_length, LSL_Integer day_offset);
         LSL_Integer llSetEnvironment(LSL_Vector position, LSL_List parameters);
+        void llSetAgentRot(LSL_Rotation rot, LSL_Integer flags);
 
       void llRequestExperiencePermissions(string agent_id, string unused);
       LSL_Integer llIsExperienceTrusted();

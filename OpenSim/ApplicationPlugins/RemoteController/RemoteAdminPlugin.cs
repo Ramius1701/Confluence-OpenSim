@@ -186,12 +186,16 @@ namespace OpenSim.ApplicationPlugins.RemoteController
                     // mention it in a whitelist. It won't be available
                     // If you just leave the option out!
                     //
-                    if (!String.IsNullOrEmpty(enabledMethods))
-                        availableMethods["admin_console_command"] = (req, ep) => InvokeXmlRpcMethod(req, ep, XmlRpcConsoleCommandMethod);
+                    if(enabledMethods is not null)
+                    {
+                        enabledMethods = enabledMethods.Trim();
+                        if (enabledMethods.Length > 0)
+                            availableMethods["admin_console_command"] = (req, ep) => InvokeXmlRpcMethod(req, ep, XmlRpcConsoleCommandMethod);
+                    }
 
                     // The assumption here is that simply enabling Remote Admin as before will produce the same
                     // behavior - enable all methods unless the whitelist is in place for backward-compatibility.
-                    if (enabledMethods.Trim().ToLower() == "all" || String.IsNullOrEmpty(enabledMethods))
+                    if (String.IsNullOrEmpty(enabledMethods) || enabledMethods.Trim().Equals("all", StringComparison.InvariantCultureIgnoreCase))
                     {
                         foreach (string method in availableMethods.Keys)
                         {

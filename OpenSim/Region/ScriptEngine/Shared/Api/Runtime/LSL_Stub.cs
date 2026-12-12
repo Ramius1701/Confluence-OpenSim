@@ -3086,6 +3086,12 @@ namespace OpenSim.Region.ScriptEngine.Shared.ScriptBase
             return m_LSL_Functions.llSetEnvironment(position, parameters);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void llSetAgentRot(LSL_Rotation rot, LSL_Integer flags)
+        {
+            m_LSL_Functions.llSetAgentRot(rot, flags);
+        }
+
         // The functions below were fully implemented in LSL_Api.cs/declared in
         // ILSL_Api.cs but never wired into this dispatch layer, meaning no
         // compiled script could actually call any of them despite the backend

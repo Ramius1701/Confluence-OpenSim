@@ -205,7 +205,11 @@ namespace OpenSim.Region.OptionalModules.Avatar.Attachments
             {
                 bool enablePhysics;
                 if (bool.TryParse(options["physics"], out enablePhysics))
+                {
+                    // [Confluence] (2026-12-13) the region's own switch first, or turning physics back on is ignored
+                    m_scene.PhysicsEnabledOption = enablePhysics;
                     m_scene.PhysicsEnabled = enablePhysics;
+                }
             }
 
 //            if (options.ContainsKey("collisions"))

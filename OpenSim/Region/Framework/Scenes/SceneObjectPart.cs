@@ -5346,7 +5346,14 @@ namespace OpenSim.Region.Framework.Scenes
             }
 
             if (ParentGroup.Scene != null)
+            {
+                if(!ParentGroup.Scene.PhysicalPrims)
+                {
+                    isPhysical = false;
+                    applyDynamics = false;
+                }
                 ClampScale(isPhysical);
+            }
 
             PhysicsActor pa;
             Vector3 velocity = Velocity;
