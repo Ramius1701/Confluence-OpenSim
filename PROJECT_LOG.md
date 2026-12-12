@@ -30397,7 +30397,7 @@ Porter left three exception-first log calls (Scene, OpenSimBase, CommandConsole)
 Tests ported: TarArchiveReaderTests, ArchiveConstantsTests, CommandTreeChangeTests, EmailRateLimitTests (21 pass).
 EmailThrottleTests not ported (calls internal members of CoreModules).
 
-## 2026-12-13: opensim-master merge, Tranquillity ports, PhysX update (pushed, not deployed)
+## 2026-12-13: opensim-master merge, Tranquillity ports, PhysX update (deployed 12-13; upstream #101 #102)
 
 **opensim-master to 66fbff0241** (merge 923f1a9532). Brings our merged upstream PRs #92-#99 back, plus
 Ubit's `llSetAgentRot` (added to `ILSL_Api` and the Phlox stub), the ScenePresence camera and DieAtEdge
@@ -30438,5 +30438,26 @@ now check the region's own switch before load, since the engine turns physics on
 **Build machine**: Visual Studio removed the .NET 11 runtimes at 03:44 but left SDK 11.0.100, so plain
 `dotnet` fails ("Framework 11.0.0 not found", and `dotnet test` then exits 0 with no results). Builds and
 tests used a global.json pinning SDK 10.0.404. Confluence stays on .NET 10 (LTS to 2028-11); the next move
-is .NET 12 LTS.
+is .NET 12 LTS. Later in the day SDK 11.0.101 was in place and plain `dotnet` worked again.
+
+**Deploy** (grid down, owner's OK): full build tree to all 16 targets, 216 files each (the master merge
+rebuilt nearly every assembly), 306/306 md5-verified per target, no problems. Two shipped config defaults
+were left alone because the live copies have local edits: `OpenSimDefaults.ini` and
+`config-include/StandaloneCommon.ini.example` (to review with the owner: move the edits to the owner's
+files so new defaults reach them). Robust restarted on the new build, so the 12-12 offline region names
+fix is live. Deploying is slow because the script hashes every file on every target before and after
+copying; a faster compare is possible if the owner wants it.
+
+**After the restart**: the owner started 7 regions on purpose. All 7 reached ready on the new build with
+their physics engines loaded; only the known baseline errors (missing scripts and one degenerate mesh).
+Robust clean. Estate pages learn an offline region's name only once it has been seen online, so regions
+not yet started since this deploy may show their IDs until they come up once.
+
+**Upstream PRs opened** (owner OK), from clean opensim-master branches:
+- opensim/opensim#101: changing a region's physics setting at runtime (viewer region debug tab, `debug
+  scene set physics`) can turn physics back on in a region that started with Disable Physics.
+- opensim/opensim#102: resetting a region's or parcel's environment needs the rights saving does
+  (Tranquillity #749).
+
+Still open for the owner: Tranquillity #780 (idle mode), the two config files above, deploy-script speed.
 
