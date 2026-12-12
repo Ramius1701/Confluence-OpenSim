@@ -30396,3 +30396,47 @@ against what we took.
 Porter left three exception-first log calls (Scene, OpenSimBase, CommandConsole) and one MS logger; fixed for log4net.
 Tests ported: TarArchiveReaderTests, ArchiveConstantsTests, CommandTreeChangeTests, EmailRateLimitTests (21 pass).
 EmailThrottleTests not ported (calls internal members of CoreModules).
+
+## 2026-12-13: opensim-master merge, Tranquillity ports, PhysX update (pushed, not deployed)
+
+**opensim-master to 66fbff0241** (merge 923f1a9532). Brings our merged upstream PRs #92-#99 back, plus
+Ubit's `llSetAgentRot` (added to `ILSL_Api` and the Phlox stub), the ScenePresence camera and DieAtEdge
+follow-ups, RemoteAdmin's "all" methods check, and c65a5d916f, the new physics-enabled option. Left out:
+b7ed6386d2 "ubODE using more unsafe... needs testing" (reverted on the merge branch, 9159eccada; take it once
+upstream says it is tested).
+
+c65a5d916f changes who switches physics on: the scene starts with it off and each engine sets
+`scene.PhysicsEnabled = true` when it loads, which only takes effect if the region's stored Disable Physics
+allows it. Upstream did this for ubODE and BulletSim only, so:
+- **Jolt** now sets it at load too (`JoltScene.cs`); without that, every Jolt region would start with physics off.
+- **Runtime re-enable fixed** (`SceneCommandsModule`): changing the region's physics setting at runtime
+  (region tools, SimProtection) now sets the option as well, so a region that started with Disable Physics
+  can be switched back on without a restart. Upstream still has this bug: a candidate upstream PR.
+- `Scene.PhysicsEnabledOption` is public for that; test `RuntimeToggle_ReenablesPhysicsInARegionThatStartedDisabled`.
+
+**Tranquillity** (2d8b0dbafd): develop #747 #749 #781, v1.2 #775-#778 #783.
+- #749 is a security fix: any avatar in a region could reset the region's or a parcel's environment.
+  Now it needs the same rights as saving one. opensim-master has the same hole: a candidate upstream PR.
+- #747: MySQL terrain and baked-terrain saves are one transaction (objects were already). Upstream has the
+  same delete-then-insert.
+- Not taken: #779 (Trusted Hypergrid, which we lack), #784 #785 (their plugin discovery), #782 (their AIS
+  handler), #750 (their package layout and Jolt 1.4 NuGet), #780 (opt-in idle mode, 12 files: held for the owner).
+  Weather PRs #745 #786 #787 stay parked with the tabled weather rethink.
+
+**PhysX** to Outworldz c238207 (9f58fa6224): Gerstner wave steepness and wave count, joint flutter in
+GustyWind, NaN wind guard. Our two edits kept. Donor tests pass except the known timing-sensitive pendulum
+test, once the harness config has a `[Mesh]` section: since c65a5d916f, PhysX turning physics on depends on
+the mesher, which only enables with one. Live regions get `[Mesh]` from OpenSimDefaults.ini.
+
+**Gloebit**: our vendored copy equals gloebit master a0e33e33ae (includes #112 #113); nothing to refresh.
+
+**Tests**: full Phlox suite 7003/7006 pass, 2 skipped, 1 failure: a ZephyrWind allocation count, which
+passes alone (no wind code changed). Script-timing tests can time out when the machine is busy; all pass
+on rerun. 8 Jolt suites: all pass (6,820 tests). The ubODE and Jolt stored-Disable-Physics tests
+now check the region's own switch before load, since the engine turns physics on at load.
+
+**Build machine**: Visual Studio removed the .NET 11 runtimes at 03:44 but left SDK 11.0.100, so plain
+`dotnet` fails ("Framework 11.0.0 not found", and `dotnet test` then exits 0 with no results). Builds and
+tests used a global.json pinning SDK 10.0.404. Confluence stays on .NET 10 (LTS to 2028-11); the next move
+is .NET 12 LTS.
+

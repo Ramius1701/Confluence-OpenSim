@@ -810,9 +810,11 @@ hardcoded default:
 - **PhysX** (`physics = PhysX`, experimental) - NVIDIA PhysX 5 through MagicPhysX, by Fred Beckhusen
   (DreamGrid), in opensim-master since 2026-12-06 and kept current from
   [Outworldz/Opensimulator_Physx](https://github.com/Outworldz/Opensimulator_Physx) (BSD-3). Sea waves the
-  physics and the DreamStorm viewer share (`PhysXWaves`, changed live with the `physx_set_waves` XML-RPC),
+  physics and the DreamStorm viewer share (`PhysXWaves`: Gerstner waves with `WaveSteepness` and `WaveCount`,
+  changed live with the `physx_set_waves` XML-RPC),
   boat wakes and splash ripples (`PhysXWake`), and joints for rope bridges and chains (`physxJoin`,
-  `physxAnchor`, `physxChain` and the rest, through `modInvoke`-style module functions: YEngine only for now).
+  `physxAnchor`, `physxChain` and the rest, through `modInvoke`-style module functions: YEngine only for now;
+  joint pieces flutter in GustyWind).
   The get-the-wave-viewer message is off unless `WaveViewerWarning = true`. See the module's README.md.
 - **Jolt** (`physics = Jolt`, with `meshing = Meshmerizer`) - the
   [Jolt Physics](https://github.com/jrouwe/JoltPhysics) engine (v5.7.0 since

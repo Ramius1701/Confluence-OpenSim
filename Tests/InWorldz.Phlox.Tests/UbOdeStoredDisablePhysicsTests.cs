@@ -36,7 +36,8 @@ public class UbOdeStoredDisablePhysicsTests
         UUID id = UUID.Random();
         helpers.SimDataService.StoreRegionSettings(new RegionSettings { RegionUUID = id, DisablePhysics = disablePhysics });
         TestScene scene = helpers.SetupScene("Unit test region", id, 1000, 1000);
-        Assert.Equal(!disablePhysics, scene.PhysicsEnabled);   // what the scene read from the stored setting
+        // what the scene read from the stored setting; since opensim-master c65a5d916f the engine switches physics on
+        Assert.Equal(!disablePhysics, scene.PhysicsEnabledOption);
 
         IConfigSource config = new IniConfigSource();
         IConfig startup = config.AddConfig("Startup");
@@ -67,5 +68,29 @@ public class UbOdeStoredDisablePhysicsTests
         {
             ode.Dispose();
         }
+    }
+
+    // [Confluence] (2026-12-13) The region's Disable Physics changed at runtime (region tools, SimProtection) goes through
+    // the scene-commands module, which must set the region's own switch too: a region that started disabled could
+    // otherwise never have physics switched back on until a restart.
+    [Fact]
+    public void RuntimeToggle_ReenablesPhysicsInARegionThatStartedDisabled()
+    {
+        var helpers = new SceneHelpers();
+        UUID id = UUID.Random();
+        helpers.SimDataService.StoreRegionSettings(new RegionSettings { RegionUUID = id, DisablePhysics = true });
+        TestScene scene = helpers.SetupScene("Unit test region", id, 1000, 1000);
+
+        scene.PhysicsEnabled = true;                 // an engine switching physics on at start
+        Assert.False(scene.PhysicsEnabled);          // the stored Disable Physics wins
+
+        var commands = new OpenSim.Region.OptionalModules.Avatar.Attachments.SceneCommandsModule();
+        commands.Initialise(new IniConfigSource());
+        commands.AddRegion(scene);
+        commands.SetSceneDebugOptions(new Dictionary<string, string> { ["physics"] = "true" });
+        Assert.True(scene.PhysicsEnabled);
+
+        commands.SetSceneDebugOptions(new Dictionary<string, string> { ["physics"] = "false" });
+        Assert.False(scene.PhysicsEnabled);
     }
 }

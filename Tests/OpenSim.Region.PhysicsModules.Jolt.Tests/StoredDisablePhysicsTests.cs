@@ -55,7 +55,8 @@ public class StoredDisablePhysicsTests
     public void RegionLoaded_StoredDisablePhysics_KeepsTheScenesSetting(bool disablePhysics)
     {
         TestScene scene = SceneWithStoredDisablePhysics(disablePhysics);
-        Assert.Equal(!disablePhysics, scene.PhysicsEnabled);   // what the scene read from the stored setting
+        // what the scene read from the stored setting; since opensim-master c65a5d916f the engine switches physics on
+        Assert.Equal(!disablePhysics, scene.PhysicsEnabledOption);
         JoltScene jolt = NewJolt();
         try
         {
