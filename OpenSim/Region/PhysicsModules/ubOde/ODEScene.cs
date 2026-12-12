@@ -229,20 +229,12 @@ namespace OpenSim.Region.PhysicsModule.ubOde
 
         public int bodyFramesAutoDisable = 10;
 
-        // native collision callbacks, scene passed in ODE data argument as a GCHandle
-        private static readonly unsafe IntPtr s_nearCallbackFn =
-            (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, void>)&NearCallbackNative;
-        private static readonly unsafe IntPtr s_charNearCallbackFn =
-            (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, void>)&CharPrimNearCallbackNative;
-        private GCHandle m_selfHandle;
-        private IntPtr m_selfPtr;
-        private readonly List<OdePrim> m_sleepersCandidates = new();
+        private UBOdeNative.NearCallback NearCallback;
 
         private readonly Dictionary<uint, OdePrim> _prims = new();
         private readonly HashSet<OdeCharacter> _characters = new();
-        // lists with index stored in prim for O(1) removal and fast iteration
-        private readonly List<OdePrim> _activeprims = new();
-        private readonly List<OdePrim> _activegroups = new();
+        private readonly HashSet<OdePrim> _activeprims = new();
+        private readonly HashSet<OdePrim> _activegroups = new();
         public List<OdeCharacter> _charactersList;
 
         public readonly ConcurrentQueue<ODEchangeitem> ChangesQueue = new();
@@ -393,8 +385,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
         {
             UBOdeNative.AllocateODEDataForThread(~0U);
 
-            m_selfHandle = GCHandle.Alloc(this, GCHandleType.Weak);
-            m_selfPtr = GCHandle.ToIntPtr(m_selfHandle);
+            NearCallback = DefaultNearCallback;
 
             _charactersList = new List<OdeCharacter>(m_frameWorkScene.RegionInfo.AgentCapacity);
 
@@ -540,12 +531,6 @@ namespace OpenSim.Region.PhysicsModule.ubOde
             m_contactsHandler = GCHandle.Alloc(m_contacts, GCHandleType.Pinned);
             ContactgeomsArray = m_contactsHandler.AddrOfPinnedObject();
 
-            unsafe
-            {
-                // contacts are written directly with pointers, managed and native layouts must match
-                if (sizeof(UBOdeNative.Contact) != UBOdeNative.SizeOfContact)
-                    throw new InvalidOperationException("[ubOde] UBOdeNative.Contact managed size does not match native size");
-            }
             GlobalContactsArray = Marshal.AllocHGlobal((maxContactJoints + 100) * UBOdeNative.SizeOfContact);
 
             contactSharedForJoints.geom.g1 = IntPtr.Zero;
@@ -618,12 +603,9 @@ namespace OpenSim.Region.PhysicsModule.ubOde
             contactSharedForJoints.geom.pos = contactGeom.pos;
             contactSharedForJoints.geom.normal = contactGeom.normal;
 
-            unsafe
-            {
-                UBOdeNative.Contact* contact = (UBOdeNative.Contact*)GlobalContactsArray + ContactJointCount;
-                *contact = contactSharedForJoints;
-                return UBOdeNative.JointCreateContactPtr(world, JointContactGroup, (IntPtr)contact);
-            }
+            IntPtr contact = new(GlobalContactsArray.ToInt64() + (Int64)(ContactJointCount * UBOdeNative.SizeOfContact));
+            Marshal.StructureToPtr(contactSharedForJoints, contact, false);
+            return UBOdeNative.JointCreateContactPtr(world, JointContactGroup, contact);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -631,79 +613,12 @@ namespace OpenSim.Region.PhysicsModule.ubOde
         {
             ContactJointCount++;
 
-            unsafe
-            {
-                UBOdeNative.Contact* contact = (UBOdeNative.Contact*)GlobalContactsArray + ContactJointCount;
-                *contact = contactSharedForJoints;
-                return UBOdeNative.JointCreateContactPtr(world, JointContactGroup, (IntPtr)contact);
-            }
+            IntPtr contact = new(GlobalContactsArray.ToInt64() + (Int64)(ContactJointCount * UBOdeNative.SizeOfContact));
+            Marshal.StructureToPtr(contactSharedForJoints, contact, false);
+            return UBOdeNative.JointCreateContactPtr(world, JointContactGroup, contact);
         }
 
         UBOdeNative.ContactGeom altWorkContact = new();
-
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void NearCallbackNative(IntPtr data, IntPtr g1, IntPtr g2)
-        {
-            try
-            {
-                if (GCHandle.FromIntPtr(data).Target is ODEScene scene)
-                    scene.DefaultNearCallback(g1, g2);
-            }
-            catch (Exception e)
-            {
-                // exceptions can not cross into native code
-                m_log.Warn("[PHYSICS]: near callback failed: " + e.Message);
-            }
-        }
-
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void CharPrimNearCallbackNative(IntPtr data, IntPtr g1, IntPtr g2)
-        {
-            try
-            {
-                if (GCHandle.FromIntPtr(data).Target is ODEScene scene)
-                    scene.CharPrimNearCallback(g1, g2);
-            }
-            catch (Exception e)
-            {
-                m_log.Warn("[PHYSICS]: char near callback failed: " + e.Message);
-            }
-        }
-
-        /// <summary>
-        /// associate a geom with its actor, actor is stored in geom user data as a weak GCHandle
-        /// </summary>
-        internal void AddGeomActor(IntPtr geom, PhysicsActor actor)
-        {
-            actor_name_map[geom] = actor;
-            IntPtr old = UBOdeNative.GeomGetData(geom);
-            if (old != IntPtr.Zero)
-            {
-                GCHandle oldh = GCHandle.FromIntPtr(old);
-                if (oldh.Target == actor)
-                    return;
-                oldh.Free();
-            }
-            UBOdeNative.GeomSetData(geom, GCHandle.ToIntPtr(GCHandle.Alloc(actor, GCHandleType.Weak)));
-        }
-
-        internal void RemoveGeomActor(IntPtr geom)
-        {
-            actor_name_map.Remove(geom);
-            IntPtr old = UBOdeNative.GeomGetData(geom);
-            if (old != IntPtr.Zero)
-            {
-                UBOdeNative.GeomSetData(geom, IntPtr.Zero);
-                GCHandle.FromIntPtr(old).Free();
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static PhysicsActor GetGeomActor(IntPtr geom)
-        {
-            IntPtr data = UBOdeNative.GeomGetData(geom);
-            return data == IntPtr.Zero ? null : GCHandle.FromIntPtr(data).Target as PhysicsActor;
-        }
 
         /// <summary>
         /// This is our near callback.  A geometry is near a body
@@ -712,7 +627,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
         /// <param name="g1">a geometry or space</param>
         /// <param name="g2">another geometry or space</param>
         ///
-        private void DefaultNearCallback(IntPtr g1, IntPtr g2)
+        private void DefaultNearCallback(IntPtr space, IntPtr g1, IntPtr g2)
         {
             //  no lock here!  It's invoked from within Simulate(), which is thread-locked
             if (ContactJointCount >= maxContactJoints)
@@ -730,7 +645,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 // contact points in the space
                 try
                 {
-                    UBOdeNative.SpaceCollide2Fn(g1, g2, m_selfPtr, s_nearCallbackFn);
+                    UBOdeNative.SpaceCollide2(g1, g2, IntPtr.Zero, DefaultNearCallback);
                 }
                 catch (AccessViolationException)
                 {
@@ -772,15 +687,13 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 return;
 
             // try get physical actors
-            PhysicsActor p1 = GetGeomActor(g1);
-            if (p1 is null)
+            if (!actor_name_map.TryGetValue(g1, out PhysicsActor p1))
             {
                 m_log.WarnFormat("[PHYSICS]: failed actor mapping for geom 1");
                 return;
             }
 
-            PhysicsActor p2 = GetGeomActor(g2);
-            if (p2 is null)
+            if (!actor_name_map.TryGetValue(g2, out PhysicsActor p2))
             {
                 m_log.WarnFormat("[PHYSICS]: failed actor mapping for geom 2");
                 return;
@@ -1003,7 +916,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
             }
         }
 
-        private void CharPrimNearCallback(IntPtr g1, IntPtr g2)
+        private void CharPrimNearCallback(IntPtr space, IntPtr g1, IntPtr g2)
         {
             //  no lock here!  It's invoked from within Simulate(), which is thread-locked
             if (ContactJointCount >= maxContactJoints)
@@ -1022,7 +935,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 // contact points in the space
                 try
                 {
-                    UBOdeNative.SpaceCollide2Fn(g1, g2, m_selfPtr, s_charNearCallbackFn);
+                    UBOdeNative.SpaceCollide2(g1, g2, IntPtr.Zero, CharPrimNearCallback);
                 }
                 catch (AccessViolationException)
                 {
@@ -1060,15 +973,13 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 return;
 
             // try get physical actors
-            PhysicsActor p1 = GetGeomActor(g1);
-            if (p1 is null)
+            if (!actor_name_map.TryGetValue(g1, out PhysicsActor p1))
             {
                 m_log.WarnFormat("[PHYSICS]: failed actor mapping for geom 1");
                 return;
             }
 
-            PhysicsActor p2 = GetGeomActor(g2);
-            if (p2 is null)
+            if (!actor_name_map.TryGetValue(g2, out PhysicsActor p2))
             {
                 m_log.WarnFormat("[PHYSICS]: failed actor mapping for geom 2");
                 return;
@@ -1260,8 +1171,8 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                                 chr.IsColliding = false;
                                 chr.CollidingObj = false;
 
-                                UBOdeNative.SpaceCollide2Fn(chr.collider, StaticSpace, m_selfPtr, s_charNearCallbackFn);
-                                UBOdeNative.SpaceCollide2Fn(chr.collider, ActiveSpace, m_selfPtr, s_charNearCallbackFn);
+                                UBOdeNative.SpaceCollide2(chr.collider, StaticSpace, IntPtr.Zero, CharPrimNearCallback);
+                                UBOdeNative.SpaceCollide2(chr.collider, ActiveSpace, IntPtr.Zero, CharPrimNearCallback);
                             }
                         }
                         else
@@ -1278,8 +1189,8 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                                     chr.CollidingObj = false;
 
                                     // do colisions with static space
-                                    UBOdeNative.SpaceCollide2Fn(chr.collider, StaticSpace, m_selfPtr, s_charNearCallbackFn);
-                                    UBOdeNative.SpaceCollide2Fn(chr.collider, ActiveSpace, m_selfPtr, s_charNearCallbackFn);
+                                    UBOdeNative.SpaceCollide2(chr.collider, StaticSpace, IntPtr.Zero, CharPrimNearCallback);
+                                    UBOdeNative.SpaceCollide2(chr.collider, ActiveSpace, IntPtr.Zero, CharPrimNearCallback);
 
                                     float mx = chr._AABB2D.minx;
                                     float Mx = chr._AABB2D.maxx;
@@ -1318,7 +1229,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
             {
                 lock (_activeprims)
                 {
-                    foreach (OdePrim aprim in CollectionsMarshal.AsSpan(_activeprims))
+                    foreach (OdePrim aprim in _activeprims)
                     {
                         aprim.CollisionScore = 0;
                         aprim.IsColliding = false;
@@ -1331,13 +1242,13 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 {
                     try
                     {
-                        foreach (OdePrim aprim in CollectionsMarshal.AsSpan(_activegroups))
+                        foreach (OdePrim aprim in _activegroups)
                         {
                             if(!aprim.m_outbounds && UBOdeNative.BodyIsEnabled(aprim.Body) &&
                                     aprim.m_collide_geom != IntPtr.Zero)
                             {
-                                UBOdeNative.SpaceCollide2Fn(StaticSpace, aprim.m_collide_geom, m_selfPtr, s_nearCallbackFn);
-                                UBOdeNative.SpaceCollide2Fn(TerrainGeom, aprim.m_collide_geom, m_selfPtr, s_nearCallbackFn);
+                                UBOdeNative.SpaceCollide2(StaticSpace, aprim.m_collide_geom, IntPtr.Zero, NearCallback);
+                                UBOdeNative.SpaceCollide2(TerrainGeom, aprim.m_collide_geom, IntPtr.Zero, NearCallback);
                             }
                         }
                     }
@@ -1349,7 +1260,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 // colide active amoung them
                 try
                 {
-                    UBOdeNative.SpaceCollideFn(ActiveSpace, m_selfPtr, s_nearCallbackFn);
+                    UBOdeNative.SpaceCollide(ActiveSpace, IntPtr.Zero, NearCallback);
                 }
                 catch (Exception e)
                 {
@@ -1473,11 +1384,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
             // adds active prim..
             lock (_activeprims)
             {
-                if (activatePrim.m_activePrimIndex < 0)
-                {
-                    activatePrim.m_activePrimIndex = _activeprims.Count;
-                    _activeprims.Add(activatePrim);
-                }
+                _activeprims.Add(activatePrim);
             }
         }
 
@@ -1485,11 +1392,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
         {
             lock (_activegroups)
             {
-                if (activatePrim.m_activeGroupIndex < 0)
-                {
-                    activatePrim.m_activeGroupIndex = _activegroups.Count;
-                    _activegroups.Add(activatePrim);
-                }
+                _activegroups.Add(activatePrim);
             }
         }
 
@@ -1528,18 +1431,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
         {
             lock (_activeprims)
             {
-                int indx = deactivatePrim.m_activePrimIndex;
-                if (indx < 0)
-                    return;
-                int last = _activeprims.Count - 1;
-                if (indx != last)
-                {
-                    OdePrim moved = _activeprims[last];
-                    _activeprims[indx] = moved;
-                    moved.m_activePrimIndex = indx;
-                }
-                _activeprims.RemoveAt(last);
-                deactivatePrim.m_activePrimIndex = -1;
+                _activeprims.Remove(deactivatePrim);
             }
         }
 
@@ -1548,18 +1440,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
         {
             lock (_activegroups)
             {
-                int indx = deactivatePrim.m_activeGroupIndex;
-                if (indx < 0)
-                    return;
-                int last = _activegroups.Count - 1;
-                if (indx != last)
-                {
-                    OdePrim moved = _activegroups[last];
-                    _activegroups[indx] = moved;
-                    moved.m_activeGroupIndex = indx;
-                }
-                _activegroups.RemoveAt(last);
-                deactivatePrim.m_activeGroupIndex = -1;
+                _activegroups.Remove(deactivatePrim);
             }
         }
 
@@ -1872,7 +1753,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                         // Move characters
                         lock (_characters)
                         {
-                            foreach (OdeCharacter actor in CollectionsMarshal.AsSpan(_charactersList))
+                            foreach (OdeCharacter actor in _characters)
                             {
                                     actor.Move();
                             }
@@ -1881,7 +1762,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                         // Move other active objects
                         lock (_activegroups)
                         {
-                            foreach (OdePrim aprim in CollectionsMarshal.AsSpan(_activegroups))
+                            foreach (OdePrim aprim in _activegroups)
                             {
                                     aprim.Move();
                             }
@@ -1909,6 +1790,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                             _collisionEventPrimRemove.Clear();
                         }
 
+                        List<OdePrim> sleepers = new();
                         foreach (PhysicsActor obj in _collisionEventPrim.Values)
                         {
                             switch ((ActorTypes)obj.PhysicsActorType)
@@ -1923,31 +1805,21 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                                     if (!pobj.m_outbounds)
                                     {
                                         pobj.SendCollisions(odetimestepMS);
-                                        if(pobj.Body != IntPtr.Zero && !pobj.m_isSelected &&
-                                                !pobj.m_disabled && !pobj.m_building)
-                                            m_sleepersCandidates.Add(pobj);
+                                        lock(SimulationLock)
+                                        {
+                                            if(pobj.Body != IntPtr.Zero && !pobj.m_isSelected &&
+                                                !pobj.m_disabled && !pobj.m_building &&
+                                                !UBOdeNative.BodyIsEnabled(pobj.Body))
+                                            sleepers.Add(pobj);
+                                        }
                                     }
                                     break;
                             }
                         }
 
-                        if (m_sleepersCandidates.Count > 0)
-                        {
-                            Span<OdePrim> candidates = CollectionsMarshal.AsSpan(m_sleepersCandidates);
-                            int nsleepers = 0;
-                            lock (SimulationLock)
-                            {
-                                for (int i = 0; i < candidates.Length; ++i)
-                                {
-                                    OdePrim prm = candidates[i];
-                                    if (prm.Body != IntPtr.Zero && !UBOdeNative.BodyIsEnabled(prm.Body))
-                                        candidates[nsleepers++] = prm;
-                                }
-                            }
-                            for (int i = 0; i < nsleepers; ++i)
-                                candidates[i].SleeperAddCollisionEvents();
-                            m_sleepersCandidates.Clear();
-                        }
+                        foreach(OdePrim prm in sleepers)
+                            prm.SleeperAddCollisionEvents();
+                        sleepers.Clear();
 
                         //collisonRepo += Util.GetTimeStampMS() - tmpTime;
                         //tmpTime = Util.GetTimeStampMS();
@@ -1980,7 +1852,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                         lock (_activegroups)
                         {
                             {
-                                foreach (OdePrim actor in CollectionsMarshal.AsSpan(_activegroups))
+                                foreach (OdePrim actor in _activegroups)
                                 {
                                     if (actor.IsPhysical)
                                     {
@@ -2267,7 +2139,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
 
                 if (TerrainGeom != IntPtr.Zero)
                 {
-                    RemoveGeomActor(TerrainGeom);
+                    actor_name_map.Remove(TerrainGeom);
                     UBOdeNative.GeomDestroy(TerrainGeom);
                 }
 
@@ -2300,7 +2172,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                             Name = "Terrain",
                             PhysicsActorType = (int)ActorTypes.Ground
                         };
-                        AddGeomActor(TerrainGeom, pa);
+                        actor_name_map[TerrainGeom] = pa;
 
                     //geom_name_map[GroundGeom] = "Terrain";
 
@@ -2439,7 +2311,6 @@ namespace OpenSim.Region.PhysicsModule.ubOde
 
                 if (TerrainGeom != IntPtr.Zero)
                 {
-                    RemoveGeomActor(TerrainGeom);
                     UBOdeNative.GeomDestroy(TerrainGeom);
                     TerrainGeom = IntPtr.Zero;
                 }
@@ -2462,12 +2333,6 @@ namespace OpenSim.Region.PhysicsModule.ubOde
 
                 UBOdeNative.WorldDestroy(world);
                 world = IntPtr.Zero;
-
-                if (m_selfHandle.IsAllocated)
-                {
-                    m_selfHandle.Free();
-                    m_selfPtr = IntPtr.Zero;
-                }
                 //d.CloseODE();
             }
         }

@@ -55,8 +55,6 @@ namespace OpenSim.Region.PhysicsModule.ubOde
         private bool m_delaySelect;
         private bool m_lastdoneSelected;
         internal bool m_outbounds;
-        internal int m_activePrimIndex = -1; // index in scene active prims list
-        internal int m_activeGroupIndex = -1; // index in scene active groups list
 
         private byte m_angularlocks = 0;
 
@@ -1620,7 +1618,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
                 }
 
                 UpdatePrimBodyData();
-                m_parentScene.AddGeomActor(m_prim_geom, this);
+                m_parentScene.actor_name_map[m_prim_geom] = this;
 
                 /*
                 // debug
@@ -1780,7 +1778,7 @@ namespace OpenSim.Region.PhysicsModule.ubOde
         {
             if (m_prim_geom != IntPtr.Zero)
             {
-                m_parentScene.RemoveGeomActor(m_prim_geom);
+                m_parentScene.actor_name_map.Remove(m_prim_geom);
 
                 try
                 {
