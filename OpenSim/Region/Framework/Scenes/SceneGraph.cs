@@ -673,6 +673,8 @@ namespace OpenSim.Region.Framework.Scenes
         protected internal void AddPhysicalPrim(int number)
         {
             Interlocked.Add(ref m_physicalPrim, number);
+            if (number > 0)
+                m_parentScene.WakeFromIdle("object became physical");
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

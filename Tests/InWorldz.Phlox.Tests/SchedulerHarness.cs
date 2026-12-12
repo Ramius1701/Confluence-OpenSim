@@ -60,7 +60,7 @@ public sealed class SchedulerHarness : IDisposable
     /// methods must not be used then: the thread and the test would both drive the schedulers.
     /// </param>
     public SchedulerHarness(Action<IConfigSource> configure = null, bool withYEngine = false, string bytecodeDir = null,
-        bool keepMasterThread = false)
+        bool keepMasterThread = false, IConfigSource sceneConfig = null)
     {
         // YEngine keeps process-wide state (its compiler's statics and OSSL_Api's settings), so only one harness with it is up at a time.
         if (withYEngine)
@@ -78,7 +78,10 @@ public sealed class SchedulerHarness : IDisposable
             configure?.Invoke(config);
             Config = config;
 
-            Scene = new SceneHelpers().SetupScene();
+            // [Confluence] Tranquillity #780: config the region itself reads (e.g. [RegionIdle]); null is the default test region
+            Scene = sceneConfig is null
+                ? new SceneHelpers().SetupScene()
+                : new SceneHelpers().SetupScene("Phlox test region", UUID.Random(), 1000, 1000, sceneConfig);
 
             if (withYEngine)
             {

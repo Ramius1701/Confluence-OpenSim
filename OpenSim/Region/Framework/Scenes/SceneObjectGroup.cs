@@ -3028,8 +3028,18 @@ namespace OpenSim.Region.Framework.Scenes
             UpdateFlags(UsesPhysics, IsTemporary, IsPhantom, makeVolumeDetect);
         }
 
+        /// <summary>A script is about to move this object: an idle region wakes if physics will.</summary>
+        // [Confluence] Tranquillity #780
+        internal void WakeForScriptedMotion()
+        {
+            if (RootPart?.PhysActor is { IsPhysical: true })
+                m_scene?.WakeFromIdle("scripted motion");
+        }
+
         public void applyImpulse(Vector3 impulse)
         {
+            WakeForScriptedMotion();
+
             if (IsAttachment)
             {
                 ScenePresence avatar = m_scene.GetScenePresence(AttachedAvatar);
@@ -3048,6 +3058,8 @@ namespace OpenSim.Region.Framework.Scenes
 
         public void ApplyAngularImpulse(Vector3 impulse)
         {
+            WakeForScriptedMotion();
+
             PhysicsActor pa = RootPart.PhysActor;
             if (pa is not null)
             {
@@ -3067,6 +3079,8 @@ namespace OpenSim.Region.Framework.Scenes
          // This is used by both Double-Click Auto-Pilot and llMoveToTarget() in an attached object
         public void MoveToTarget(Vector3 target, float tau)
         {
+            WakeForScriptedMotion();
+
             // A tau of 0 or less does nothing and leaves an earlier target as it is:
             // "Calling llMoveToTarget with a tau of 0.0 or less will silently fail, and
             // do nothing" (SL wiki llMoveToTarget). llStopMoveToTarget is what stops.
@@ -3128,6 +3142,8 @@ namespace OpenSim.Region.Framework.Scenes
 
         public void RotLookAt(Quaternion target, float strength, float damping)
         {
+            WakeForScriptedMotion();
+
             if(IsDeleted)
                 return;
 
@@ -3187,6 +3203,8 @@ namespace OpenSim.Region.Framework.Scenes
         /// <param name="tau">Number of seconds over which to reach target</param>
         public void SetHoverHeight(float height, PIDHoverType hoverType, float tau, bool repel = false)
         {
+            WakeForScriptedMotion();
+
             if (IsAttachment)
             {
                 // [Confluence] Tranquillity #282: while worn the prims have no actor; the wearer's presence holds the
@@ -6051,6 +6069,8 @@ namespace OpenSim.Region.Framework.Scenes
 
         public void SetBuoyancy(float fvalue)
         {
+            WakeForScriptedMotion();
+
             if(IsAttachment)
                 SetWearerBuoyancy(fvalue);
             else

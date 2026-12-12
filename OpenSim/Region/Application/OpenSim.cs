@@ -436,6 +436,11 @@ namespace OpenSim
                                           "Show region data",
                                           HandleShow);
 
+            m_console.Commands.AddCommand("Regions", false, "show idle",
+                                          "show idle",
+                                          "Show whether each region is idle ([RegionIdle])",
+                                          HandleShow);
+
             m_console.Commands.AddCommand("Regions", false, "show ratings",
                                           "show ratings",
                                           "Show rating data",
@@ -1152,6 +1157,16 @@ namespace OpenSim
                     );
 
                     MainConsole.Instance.Output("");
+                    break;
+
+                case "idle":
+                    ConsoleDisplayTable idleTable = new ConsoleDisplayTable();
+                    idleTable.AddColumn("Region", ConsoleDisplayUtil.RegionNameSize);
+                    idleTable.AddColumn("State", 24);
+                    SceneManager.ForEachScene(
+                        scene => idleTable.AddRow(scene.Name,
+                            !scene.IdleModeEnabled ? "idle mode off" : scene.IsIdle ? "idle" : "active"));
+                    MainConsole.Instance.Output(idleTable.ToString());
                     break;
 
                 case "regions":

@@ -183,7 +183,7 @@ namespace OpenSim.Region.CoreModules.World.Region
             if (!m_restartSimOnZeroFPS)
                 return;
 
-            if (!m_scene.Ready || fps > 0.5f)
+            if (!m_scene.Ready || fps > 0.5f || IdleOrJustWoke(now))
             {
                 m_zeroFPSSince = DateTime.MinValue;
                 return;
@@ -209,6 +209,22 @@ namespace OpenSim.Region.CoreModules.World.Region
         /// SecondsBeforeReenable after that they are resumed. Scripts an admin has disabled are left alone.
         /// Public for the tests, which drive it without the timer.
         /// </summary>
+        // [Confluence] (2026-12-13) An idle region ([RegionIdle], Tranquillity #780) runs its heartbeat at about one
+        // frame per second on purpose, so its low FPS is not lag: none of the checks act on it, nor for a while after
+        // it wakes, while the reported FPS (averaged over the stats period) catches up.
+        public const int IdleGraceSeconds = 30;
+        private DateTime m_lastIdle = DateTime.MinValue;
+
+        public bool IdleOrJustWoke(DateTime now)
+        {
+            if (m_scene.IsIdle)
+            {
+                m_lastIdle = now;
+                return true;
+            }
+            return m_lastIdle != DateTime.MinValue && now < m_lastIdle.AddSeconds(IdleGraceSeconds);
+        }
+
         public void CheckScripts(float fps, DateTime now)
         {
             if (!m_allowDisableScripts)
@@ -218,7 +234,7 @@ namespace OpenSim.Region.CoreModules.World.Region
 
             if (!m_scriptsSuspended)
             {
-                if (fps > 0 && fps < threshold && m_scene.ScriptsEnabled
+                if (fps > 0 && fps < threshold && m_scene.ScriptsEnabled && !IdleOrJustWoke(now)
                         && !m_scene.RegionInfo.RegionSettings.DisableScripts)
                 {
                     int n = SuspendScripts();
@@ -299,7 +315,8 @@ namespace OpenSim.Region.CoreModules.World.Region
             float physicsFps = stats[(int)StatsIndex.PhysicsFPS];
             float threshold = m_baseRateFPS * (m_percentToBeginShutdown / 100f);
 
-            if (physicsFps > 0.5f && physicsFps < threshold && !m_scene.RegionInfo.RegionSettings.DisablePhysics)
+            if (physicsFps > 0.5f && physicsFps < threshold && !m_scene.RegionInfo.RegionSettings.DisablePhysics
+                    && !IdleOrJustWoke(DateTime.Now))
             {
                 m_log.WarnFormat("[SIM PROTECTION]: {0} physics FPS ({1:0.0}) below threshold ({2:0.0}) - disabling physics",
                         m_scene.Name, physicsFps, threshold);

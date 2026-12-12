@@ -1219,6 +1219,9 @@ namespace OpenSim.Region.Framework.Scenes
                 DisableObjectTransfer = entityTransferConfig.GetBoolean("DisableObjectTransfer", false);
             }
 
+            // [Confluence] Tranquillity #780: opt-in idle mode ([RegionIdle], off by default)
+            ReadRegionIdleConfig();
+
             #region Interest Management
 
             IConfig interestConfig = m_config.Configs["InterestManagement"];
@@ -1619,6 +1622,9 @@ namespace OpenSim.Region.Framework.Scenes
 
             m_log.Info($"[SCENE]: Closing down the single simulator: {Name}");
 
+            // the heartbeat of an idle region would otherwise finish its sleep first
+            WakeFromIdle("region closing");
+
             StatsReporter.Close();
             m_restartTimer.Stop();
             m_restartTimer.Close();
@@ -1799,6 +1805,7 @@ namespace OpenSim.Region.Framework.Scenes
             {
                 framestart = Util.GetTimeStampMS();
                 ++Frame;
+                m_scheduleFrame += m_scheduleStep;
 
                 // m_log.DebugFormat("[SCENE]: Processing frame {0} in {1}", Frame, RegionInfo.RegionName);
 
@@ -1812,12 +1819,12 @@ namespace OpenSim.Region.Framework.Scenes
 
                     lastMS = Util.GetTimeStampMS();
 
-                    if (Frame % 4 == 0)
+                    if (IsDue(4))
                     {
                         CheckTerrainUpdates();
                     }
 
-                    if (Frame % m_update_terrain == 0)
+                    if (IsDue(m_update_terrain))
                     {
                         UpdateTerrain();
                     }
@@ -1826,7 +1833,7 @@ namespace OpenSim.Region.Framework.Scenes
                     terrainMS = (float)(nowMS - lastMS);
                     lastMS = nowMS;
 
-                    if (m_physicsEnabled && Frame % m_update_physics == 0)
+                    if (m_physicsEnabled && IsDue(m_update_physics))
                         m_sceneGraph.UpdatePreparePhysics();
 
                     nowMS = Util.GetTimeStampMS();
@@ -1838,7 +1845,7 @@ namespace OpenSim.Region.Framework.Scenes
                     if (Frame % m_update_entitymovement == 0)
                         m_sceneGraph.UpdateScenePresenceMovement();
 */
-                    if (!m_sendingCoarseLocations && GetNumberOfClients() > 0 && Frame % m_update_coarse_locations == 0)
+                    if (!m_sendingCoarseLocations && GetNumberOfClients() > 0 && IsDue(m_update_coarse_locations))
                     {
                         m_sendingCoarseLocations = true;
                         WorkManager.RunInThreadPool(
@@ -1863,7 +1870,7 @@ namespace OpenSim.Region.Framework.Scenes
 
                     // Perform the main physics update.  This will do the actual work of moving objects and avatars according to their
                     // velocity
-                    if (m_physicsEnabled && Frame % m_update_physics == 0)
+                    if (m_physicsEnabled && IsDue(m_update_physics))
                     {
                         physicsFPS = m_sceneGraph.UpdatePhysics(FrameTime);
                     }
@@ -1882,7 +1889,7 @@ namespace OpenSim.Region.Framework.Scenes
 
                     // Update SceneObjectGroups that have scheduled themselves for updates
                     // Objects queue their updates onto all scene presences
-                    if (Frame % m_update_objects == 0)
+                    if (IsDue(m_update_objects))
                         m_sceneGraph.UpdateObjectGroups();
 
                     nowMS = Util.GetTimeStampMS();
@@ -1891,7 +1898,7 @@ namespace OpenSim.Region.Framework.Scenes
 
                     // Run through all ScenePresences looking for updates
                     // Presence updates and queued object updates for each presence are sent to clients
-                    if (Frame % m_update_presences == 0)
+                    if (IsDue(m_update_presences))
                         m_sceneGraph.UpdatePresences();
 
                     nowMS = Util.GetTimeStampMS();
@@ -1899,7 +1906,7 @@ namespace OpenSim.Region.Framework.Scenes
                     lastMS = nowMS;
 
                     // Delete temp-on-rez stuff
-                    if (Frame % m_update_temp_cleaning == 0 && !m_cleaningTemps)
+                    if (IsDue(m_update_temp_cleaning) && !m_cleaningTemps)
                     {
                         m_cleaningTemps = true;
                         WorkManager.RunInThreadPool(
@@ -1910,10 +1917,10 @@ namespace OpenSim.Region.Framework.Scenes
                     }
 
                     // logins whose viewer has not connected
-                    if (Frame % m_update_temp_cleaning == 0)
+                    if (IsDue(m_update_temp_cleaning))
                         CheckLoginArrivals();
 
-                    if (Frame % m_update_events == 0)
+                    if (IsDue(m_update_events))
                     {
                         UpdateEvents();
 
@@ -1922,7 +1929,7 @@ namespace OpenSim.Region.Framework.Scenes
                         lastMS = nowMS;
                     }
 
-                    if (PeriodicBackup && Frame % m_update_backup == 0)
+                    if (PeriodicBackup && IsDue(m_update_backup))
                     {
                         UpdateStorageBackup();
 
@@ -2026,9 +2033,12 @@ namespace OpenSim.Region.Framework.Scenes
                 previousFrameTick = m_lastFrameTick;
                 m_lastFrameTick = (int)(lastMS + 0.5);
 
+                CheckIdleFromHeartbeat();
+
                 // estimate sleep time
+                bool idle = m_idle;
                 nowMS = lastMS - framestart;
-                nowMS = (double)frameTimeMS - nowMS - sleepError;
+                nowMS = (idle ? HeartbeatIntervalMS - nowMS : (double)frameTimeMS - nowMS - sleepError);
 
                 // reuse frameMS as temporary
                 frameMS = (float)nowMS;
@@ -2036,11 +2046,15 @@ namespace OpenSim.Region.Framework.Scenes
                 // sleep if we can
                 if (nowMS > 0)
                 {
-                    Thread.Sleep((int)(nowMS + 0.5));
+                    // an idle region's sleep ends as soon as something wakes it
+                    if (idle)
+                        m_idleWake.Wait((int)(nowMS + 0.5));
+                    else
+                        Thread.Sleep((int)(nowMS + 0.5));
 
                     nowMS = Util.GetTimeStampMS();
                     sleepMS = (float)(nowMS - lastMS);
-                    sleepError = sleepMS - frameMS;
+                    sleepError = idle ? 0.0f : sleepMS - frameMS;
                     sleepError = Math.Clamp(sleepError, 0.0f, 20f);
                     frameMS = (float)(nowMS - framestart);
                 }
@@ -2052,6 +2066,8 @@ namespace OpenSim.Region.Framework.Scenes
                     sleepError = 0.0f;
                 }
 
+                m_scheduleStep = idle ? (uint)Math.Max(1.0, Math.Round(frameMS / frameTimeMS)) : 1;
+
                 // script time is not scene frame time, but is displayed per frame
                 float scriptTimeMS = GetAndResetScriptExecutionTime();
                 StatsReporter.AddFrameStats(TimeDilation, physicsFPS, agentMS,
@@ -2060,7 +2076,7 @@ namespace OpenSim.Region.Framework.Scenes
                 // Optionally warn if a frame takes double the amount of time that it should.
                 if (DebugUpdates
                     && Util.EnvironmentTickCountSubtract(
-                        m_lastFrameTick, previousFrameTick) > (int)(FrameTime * 1000 * 2))
+                              m_lastFrameTick, previousFrameTick) > (int)((idle ? HeartbeatIntervalMS : FrameTime * 1000) * 2))
 
                     m_log.WarnFormat(
                         "[SCENE]: Frame took {0} ms (desired max {1} ms) in {2}",
@@ -3163,6 +3179,8 @@ namespace OpenSim.Region.Framework.Scenes
         /// <returns></returns>
         public bool IncomingCreateObject(Vector3 newPosition, ISceneObject sog)
         {
+            WakeFromIdle("object arriving");
+
             //m_log.DebugFormat(" >>> IncomingCreateObject(sog) <<< {0} deleted? {1} isAttach? {2}", ((SceneObjectGroup)sog).AbsolutePosition,
             //    ((SceneObjectGroup)sog).IsDeleted, ((SceneObjectGroup)sog).RootPart.IsAttachment);
 
@@ -3371,6 +3389,8 @@ namespace OpenSim.Region.Framework.Scenes
             ScenePresence sp;
             bool vialogin;
             bool reallyNew = true;
+
+            WakeFromIdle("agent connecting");
 
             // Update the number of users attempting to login
             StatsReporter.UpdateUsersLoggingIn(true);
@@ -4219,6 +4239,8 @@ namespace OpenSim.Region.Framework.Scenes
 
         public bool NewUserConnection(AgentCircuitData acd, uint teleportFlags, GridRegion source, out string reason, bool requirePresenceLookup)
         {
+            WakeFromIdle("incoming agent");
+
             bool vialogin = (teleportFlags & (uint)(TPFlags.ViaLogin | TPFlags.ViaHGLogin)) != 0;
             bool viahome = (teleportFlags & (uint)TPFlags.ViaHome) != 0;
             //bool godlike = ((teleportFlags & (uint)TPFlags.Godlike) != 0);
@@ -5001,6 +5023,8 @@ Label_GroupsDone:
         /// <returns>true if we handled it.</returns>
         public virtual bool IncomingUpdateChildAgent(AgentData cAgentData)
         {
+            WakeFromIdle("child agent update");
+
             m_log.DebugFormat(
                 "[SCENE]: Incoming child agent update for {0} in {1}", cAgentData.AgentID, RegionInfo.RegionName);
 
