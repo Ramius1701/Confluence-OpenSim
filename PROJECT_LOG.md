@@ -30287,6 +30287,39 @@ load), #631 (a child part move dropped its terse update) and #639 (login over a 
 Held: #641 (AIS rework, 1131 lines) needs Tranquillity's AIS module (#207, Sept, not ported here) and adds inventory and
 RegionStore columns. Open PRs #642-#665 sized; #654 (llReturnObjects, 620 lines), #656 (llTransferOwnership, 223), #658
 (object mail across simulators, 353, new table) and #659 (friends status queue, 752) are the large ones.
+## 2026-12-12: upstream PRs, deploy, donors and viewers, sign-up review
+
+**Upstream (opensim/opensim):** opened #92-#99 from OpenSim-Continuum branches cut from master 4b4c8bd22d, each built on
+master (net8; the worktree's project files were stale until master's prebuild was re-run): #92 BasicPhysics heightmap row
+stride (Tranquillity #574), #93 ScenePresence child-update/reprioritization gates from arrival (#594), #94 ObjectGroupOwned
+for deeded prims (#585), #95 ubODE/BulletSim keep stored Disable Physics (#599), #96 OAR load clears its temporary
+LandObjects (#627), #97 linked prim move with unchanged rotation (#631), #98 login over an earlier session's child agent
+(#639), #99 DreamStorm wave keys (found here; ours is ee49308079). All eight merged by UbitUmarov the same day. Upstream
+has now merged 12 of ours (#75 #80 #83 #84 #92-#99); #76 #77 #79 #82 (large, several fixes each) and #85 remain open.
+Not opened: YEngine's Type.GetType on stored array element types - master stores unlisted types by name on purpose,
+and resolving a type runs none of its code.
+
+**Deploy:** the batch (DreamStorm keys, PhysX update, estate move) went out with the grid shut down: 16 targets, 3424
+files, 0 problems. The offline-names fix was deployed after it while the grid was already starting: all regions match
+the build; Robust started before the new WebUI file landed, so that fix takes effect at Robust's next restart. The
+locked root OpenSim.Framework.dll differs only by rebuild (no Framework source change between the two deploys).
+
+**Donors and viewers:** Outworldz/Opensimulator_Physx (clone G:\Opensimulator_Physx) is now a tracked donor beside
+opensim-master, Tranquillity and Jolt; ported to its e7b5ec7 (2026-12-08). Other OpenSim viewers are tracked as
+references and test targets, and noted for the viewer project in the shared handoffs file: DreamStorm (Firestorm fork,
+draws the PhysX waves and wakes), libCrystalFrost (Firestorm as an LGPL library for any renderer), Killer Frost (Unity,
+source not published), Benthic (Rust, grid data to glTF), Firestorm VR Mod. A second, Firestorm-based Confluence viewer
+is wanted again alongside Confluence-Viewer; starting it is a separate project.
+
+**Sign-up review (read only, on hold):** after fake accounts were found, the WebUI sign-up was found to have no bot
+check (the support form has a honeypot), no email verification for the first account (a second avatar does verify), no
+per-IP limit and no log line; uploads have no per-account daily cap. Proposed: email verification (admin approval
+optional), honeypot + per-IP limit + sign-up logging, and upload limits for unverified/trial accounts plus a daily cap.
+Held by the owner; the accounts are left for the owner to review.
+
+**Stack roadmap (saved, not started):** installer/grid manager for any grid owner, a test grid that deploys land on
+first, monitoring and alerts, a starter content library, a mobile companion app.
+
 ## WebUI: move a region to another estate (2026-12-12)
 
 Owner: estate access lists, bans and managers apply to every region of an estate, and the admin estates page could create
