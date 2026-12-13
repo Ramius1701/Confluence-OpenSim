@@ -30483,7 +30483,7 @@ owners copy and rename them at setup and the grid never loads them; a local edit
 Real `.ini` files with local edits are still left alone. Upstream PR candidate: the default login and the
 empty-password check (owner OK needed).
 
-## Idle mode, faster deploys, console login, upstream #103 (2026-12-13, not deployed)
+## Idle mode, faster deploys, console login, upstream #103 (2026-12-13, deployed 12-13)
 
 - **Tranquillity #780, idle mode for empty regions** (owner: port it). Off by default (`[RegionIdle] Enabled =
   false` in OpenSimDefaults.ini, documented in OpenSim.ini.example). New `Scene.RegionIdle.cs`; the heartbeat
@@ -30506,7 +30506,22 @@ empty-password check (owner OK needed).
   inside Robust behind Apache). Apache now serves a static maintenance page itself when Robust does not answer
   (`ErrorDocument 502/503`, excluded from the proxy); it keeps the 503 status and reloads every minute. Live on
   Casperia (config backed up, `httpd -t` OK, graceful reload, WebUI and page both verified over http and
-  https; the Robust-down case is checked at the next shutdown). For every grid: `doc/webserver/maintenance.html`
+  https; the owner checked the Robust-down case at the evening shutdown: it shows). For every grid: `doc/webserver/maintenance.html`
   and `apache-maintenance.conf` (with the nginx equivalent), described in HARDENING.md. Viewers are unaffected:
   they show their own message when the login port does not answer. SETUP.md now says the REST console needs
   the owner's own ConsoleUser/ConsolePass.
+- **Flaky wind test fixed** (e7561d11d7, test-only). `SamplingAllocatesNothing` failed now and then in full-suite
+  runs with ~3 KB over 400,000 samples: a one-off runtime cost (most likely the JIT recompiling the hot path),
+  not a per-sample allocation, which would be megabytes. The warm-up now covers the measured positions and the
+  pass runs up to five times; one clean pass proves sampling allocates nothing, and a real per-sample
+  allocation still fails every pass. Full Phlox suite: 7051 passed, 2 skipped, 0 failed.
+- **Deployed e7561d11d7** (grid down, owner OK): console login fix and idle mode (off). First deploy with the
+  fast script: Release build ~40 s, deploy ~7 min, 221 files to each of 16 targets, every copied file
+  md5-verified, 0 problems; OpenSimDefaults.ini and two `.example` templates refreshed (no local edits).
+  The live maintenance page now names the grid in full.
+- **Post-restart check**: all 15 regions started and reached ready; no load failures (missing method, type
+  load, file not found, unhandled exception); no remote-console warning, so the owner's console login is read;
+  Robust has one startup watchdog warning only; grid info and the WebUI (https) answer. Errors are the known
+  baseline only: old missing or corrupt mesh assets on Region C, 21 missing script assets on Region D and on
+  Region F, one missing script and one degenerate mesh on Region B, and on one other region three missing
+  script assets and two scripts that have failed to compile on every start since at least 10-16.
