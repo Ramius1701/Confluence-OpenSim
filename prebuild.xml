@@ -1593,6 +1593,7 @@
       <!-- Native DirectDelivery marketplace checkout - MarketplaceInventoryOperations.
            Deliver has no Scene dependency (see its own comment), which is what makes
            it safe to call directly from here. -->
+      <Reference name="OpenSim.Services.Connectors"/>
       <Reference name="OpenSim.Services.MarketplaceService"/>
       <Reference name="XMLRPC"/>
       <Reference name="Nini"/>

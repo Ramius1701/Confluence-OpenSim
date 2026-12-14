@@ -17,5 +17,10 @@ namespace OpenSim.Data
         List<SupportTicket> GetAll(int start, int count);
 
         bool Store(SupportTicket ticket);
+
+        // The ticket's conversation after the original report, oldest first.
+        List<SupportTicketReply> GetReplies(UUID ticketId);
+
+        bool StoreReply(SupportTicketReply reply);
     }
 }

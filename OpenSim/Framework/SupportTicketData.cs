@@ -13,6 +13,10 @@ namespace OpenSim.Framework
     {
         public UUID ID = UUID.Zero;
 
+        // Sequential ticket number (#1, #2, ...) that staff and residents
+        // can quote. 0 until the store assigns one on first save.
+        public int Number = 0;
+
         // UUID.Zero means a guest submission - ContactEmail is then how
         // we'd reply, since there's no account to notify in-world.
         public UUID UserId = UUID.Zero;
@@ -31,5 +35,19 @@ namespace OpenSim.Framework
 
         public DateTime Created = DateTime.UtcNow;
         public DateTime Updated = DateTime.UtcNow;
+    }
+
+    // One message in a ticket's conversation after the original report -
+    // a staff reply or the resident's answer. Kept with the ticket so the
+    // whole exchange stays in the ticket system, not in personal inboxes.
+    public class SupportTicketReply
+    {
+        public UUID ID = UUID.Zero;
+        public UUID TicketID = UUID.Zero;
+        public UUID AuthorID = UUID.Zero;
+        public string AuthorName = string.Empty;
+        public bool IsStaff;
+        public string Message = string.Empty;
+        public DateTime Created = DateTime.UtcNow;
     }
 }

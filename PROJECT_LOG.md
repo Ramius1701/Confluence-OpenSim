@@ -30525,3 +30525,32 @@ empty-password check (owner OK needed).
   baseline only: old missing or corrupt mesh assets on Region C, 21 missing script assets on Region D and on
   Region F, one missing script and one degenerate mesh on Region B, and on one other region three missing
   script assets and two scripts that have failed to compile on every start since at least 10-16.
+
+## Tranquillity ports, friendship offers, profile charset, support tickets, god-mode log (2026-12-14/15)
+
+- **Tranquillity #655, #619, #665 ported** (2d5297b8b8): a folder-only inventory fetch reports the full child
+  count, and missing and found folders come back in one LLSD map; ground movement keeps its heading when the
+  viewer pitches the camera; ubODE names the missing mesh asset. Held: #620 (Phlox already has it), #755 (XML-RPC
+  rewrite), #787 (needs the weather overlay; weather is tabled). opensim-master has the same code for all three.
+- **Friendship offers answered after a teleport** (fafdec524f): an offer made while the resident was offline is
+  re-sent at login; the viewer sends its UDP answer to the simulator that delivered it, which is lost once the
+  resident teleports to a region in another process, so the offer came back at every login. The login re-send is
+  now marked offline, which makes the viewer answer through new `AcceptFriendship` / `DeclineFriendship` caps in
+  whatever region it is in. The Null friends store now matches MySQL (reverse row, replace on store).
+- **Profile saves with emoji failed** on live: `userprofile` text columns had lost utf8mb4 although UserProfiles
+  migration 6 was recorded. The owner re-ran its ALTERs. All 63 columns the August fix (22ac506a94) converts were
+  then checked by name on live: every one is utf8mb4. Logs back to 10-04 show no other "Incorrect string value".
+- **Doors on Region J ignored one resident until relog**: sensors skip avatars in god mode (stock OpenSim since
+  2008, as in Second Life); touch still works, and a relog drops god mode. The resident has grid-god rights and
+  god mode carries across teleports. Region logs now record god mode: switched on or off, refused for lack of
+  rights, and arriving with it on (`[GOD MODE]`).
+- **Support tickets**: numbered (#1, #2, ...; existing tickets numbered by filing date on the first start), and a
+  status change keeps the number (MySQL and PostgreSQL update existing rows instead of insert-or-replace, which
+  renumbered or left gaps). Each ticket keeps its conversation (`support_ticket_replies`). Staff reply from the
+  ticket page in the admin queue; the resident gets an in-world notice (an object message from "Support", so it
+  cannot be answered by IM) and a website Messages copy from "Support" whose Reply goes to the ticket. The
+  resident answers on the ticket page, which reopens it; the queue lists recently updated tickets first. Guests
+  get replies by email when SMTP is set up. Ticket times are labelled UTC.
+- Tests: 8 Tranquillity, 15 friendship caps, 4 support tickets (SQLite). The MySQL and PostgreSQL ticket paths
+  build but were not run here, and the new web pages and live in-world notice need checking after deploy.
+

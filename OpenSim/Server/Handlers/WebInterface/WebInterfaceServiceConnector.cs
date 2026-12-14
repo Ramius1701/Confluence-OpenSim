@@ -147,6 +147,9 @@ namespace OpenSim.Server.Handlers.WebInterface
         private IGroupsSearchProvider m_GroupsSearchService;
         private IAuctionService m_AuctionService;
         private IOfflineIMService m_OfflineIMService;
+        // [Messaging] MessageKey - the shared key regions may require on
+        // grid_instant_message calls; same setting HGInstantMessageService reads.
+        private string m_messageKey = string.Empty;
         private IMessagingService m_MessagingService;
         private IStoreService m_StoreService;
         private IMarketplaceListingsService m_MarketplaceListingsService;
@@ -292,6 +295,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             IConfig messagingConfig = config.Configs["Messaging"];
             if (messagingConfig != null)
             {
+                m_messageKey = messagingConfig.GetString("MessageKey", string.Empty);
                 string offlineImDll = messagingConfig.GetString("OfflineIMService", string.Empty);
                 if (!string.IsNullOrEmpty(offlineImDll))
                     m_OfflineIMService = ServerUtils.LoadPlugin<IOfflineIMService>(offlineImDll, args);
@@ -905,6 +909,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                     case BasePath + "/support":
                         HandleSupport(request, response);
                         break;
+                    case BasePath + "/support/ticket":
+                        HandleSupportTicket(request, response);
+                        break;
                     case BasePath + "/help":
                         HandleHelp(request, response);
                         break;
@@ -931,6 +938,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                         break;
                     case BasePath + "/admin/support/status":
                         HandleAdminSupportStatus(request, response);
+                        break;
+                    case BasePath + "/admin/support/ticket":
+                        HandleAdminSupportTicket(request, response);
                         break;
                     case BasePath + "/profile":
                         HandleProfile(request, response);
@@ -3631,8 +3641,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                 sb.Append("<table><tr><th>From</th><th>Subject</th><th>Date</th><th></th></tr>");
                 foreach (WebMessage m in messages)
                 {
-                    UserAccount fromAccount = m_UserAccountService?.GetUserAccount(UUID.Zero, m.SenderID);
-                    string fromName = fromAccount != null ? fromAccount.Name : m.SenderID.ToString();
+                    UserAccount fromAccount = m.SenderID.IsZero() ? null : m_UserAccountService?.GetUserAccount(UUID.Zero, m.SenderID);
+                    string fromName = m.SenderID.IsZero() ? SupportSenderName() : fromAccount != null ? fromAccount.Name : m.SenderID.ToString();
                     string subject = string.IsNullOrEmpty(m.Subject) ? "(no subject)" : m.Subject;
 
                     sb.Append("<tr").Append(m.IsRead ? "" : " style=\"font-weight:700\"").Append("><td>").Append(Html(fromName)).Append("</td>")
@@ -3829,9 +3839,12 @@ namespace OpenSim.Server.Handlers.WebInterface
             if (message.ReceiverID == session.PrincipalID && !message.IsRead)
                 m_MessagingService.MarkRead(id);
 
-            UserAccount fromAccount = m_UserAccountService?.GetUserAccount(UUID.Zero, message.SenderID);
+            // SenderID zero = sent by the support ticket system (a staff reply
+            // notice); answering it belongs on the ticket, not to a person.
+            bool fromSupport = message.SenderID.IsZero();
+            UserAccount fromAccount = fromSupport ? null : m_UserAccountService?.GetUserAccount(UUID.Zero, message.SenderID);
             UserAccount toAccount = m_UserAccountService?.GetUserAccount(UUID.Zero, message.ReceiverID);
-            string fromName = fromAccount != null ? fromAccount.Name : message.SenderID.ToString();
+            string fromName = fromSupport ? SupportSenderName() : fromAccount != null ? fromAccount.Name : message.SenderID.ToString();
             string toName = toAccount != null ? toAccount.Name : message.ReceiverID.ToString();
 
             StringBuilder sb = new StringBuilder();
@@ -3839,7 +3852,11 @@ namespace OpenSim.Server.Handlers.WebInterface
             sb.Append("<p class=\"news-meta\">From: ").Append(Html(fromName)).Append(" &middot; To: ").Append(Html(toName))
               .Append(" &middot; ").Append(Html(message.Created.ToString("yyyy-MM-dd HH:mm"))).Append("</p>");
             sb.Append("<div class=\"content-card\" style=\"white-space:pre-wrap;\">").Append(Html(message.Body)).Append("</div>");
-            sb.Append("<p><a href=\"").Append(BasePath).Append("/messages/compose?to=").Append(message.SenderID).Append("\"><i class=\"bi bi-reply ic-cyan\"></i> Reply</a> &middot; ")
+            if (fromSupport)
+                sb.Append("<p><a href=\"").Append(BasePath).Append("/support\"><i class=\"bi bi-reply ic-cyan\"></i> Reply on your ticket</a> &middot; ");
+            else
+                sb.Append("<p><a href=\"").Append(BasePath).Append("/messages/compose?to=").Append(message.SenderID).Append("\"><i class=\"bi bi-reply ic-cyan\"></i> Reply</a> &middot; ");
+            sb
               .Append("<a href=\"").Append(BasePath).Append("/messages/delete?id=").Append(message.ID).Append("&from=").Append(fromTab)
               .Append("\" onclick=\"return confirm('Delete this message?');\"><i class=\"bi bi-trash ic-pink\"></i> Delete</a> &middot; ")
               .Append("<a href=\"").Append(BasePath).Append("/messages").Append(fromTab == "sent" ? "/sent" : string.Empty).Append("\">Back</a></p>");
@@ -6774,9 +6791,12 @@ namespace OpenSim.Server.Handlers.WebInterface
                         };
                         m_SupportTicketService.Store(ticket);
 
+                        string submitted = ticket.Number > 0
+                                ? "Your ticket #" + ticket.Number + " has been submitted."
+                                : "Your ticket has been submitted.";
                         flash = session != null
-                                ? "<p>Your ticket has been submitted. We'll follow up here or in-world.</p>"
-                                : "<p>Your ticket has been submitted. We'll reply to " + Html(guestEmail) + ".</p>";
+                                ? "<p>" + submitted + " We'll follow up here or in-world.</p>"
+                                : "<p>" + submitted + " We'll reply to " + Html(guestEmail) + ".</p>";
                     }
                 }
             }
@@ -6812,10 +6832,12 @@ namespace OpenSim.Server.Handlers.WebInterface
                 }
                 else
                 {
-                    sb.Append("<table><tr><th>Subject</th><th>Category</th><th>Status</th><th>Updated</th></tr>");
+                    sb.Append("<table><tr><th>#</th><th>Subject</th><th>Category</th><th>Status</th><th>Updated (UTC)</th></tr>");
                     foreach (SupportTicket t in mine)
                     {
-                        sb.Append("<tr><td>").Append(Html(t.Subject)).Append("</td>")
+                        string ticketLink = BasePath + "/support/ticket?id=" + t.ID;
+                        sb.Append("<tr><td><a href=\"").Append(ticketLink).Append("\">").Append(TicketNumber(t)).Append("</a></td>")
+                          .Append("<td><a href=\"").Append(ticketLink).Append("\">").Append(Html(t.Subject)).Append("</a></td>")
                           .Append("<td>").Append(Html(SupportCategories.TryGetValue(t.Category, out string catLabel) ? catLabel : t.Category)).Append("</td>")
                           .Append("<td>").Append(Html(SupportStatuses.TryGetValue(t.Status, out string statLabel) ? statLabel : t.Status)).Append("</td>")
                           .Append("<td>").Append(Html(t.Updated.ToString("yyyy-MM-dd"))).Append("</td></tr>");
@@ -6827,8 +6849,16 @@ namespace OpenSim.Server.Handlers.WebInterface
             {
                 sb.Append("<p class=\"news-meta\">Log in to see your ticket history.</p>");
             }
+            if (session != null)
+                sb.Append("<p class=\"news-meta\">When staff reply you get a notice in-world and in your <a href=\"").Append(BasePath)
+                  .Append("/messages\">Messages</a> inbox. Open the ticket above to read the reply and answer it.</p>");
 
             WritePage(request, response, PageTitle("Support"), sb.ToString());
+        }
+
+        private static string TicketNumber(SupportTicket t)
+        {
+            return t.Number > 0 ? "#" + t.Number : string.Empty;
         }
 
         private void HandleAdminSupport(IOSHttpRequest request, IOSHttpResponse response)
@@ -6864,14 +6894,16 @@ namespace OpenSim.Server.Handlers.WebInterface
             }
             else
             {
-                sb.Append("<table><tr><th>Submitted</th><th>From</th><th>Category</th><th>Subject</th><th>Message</th><th>Status</th></tr>");
+                sb.Append("<table><tr><th>#</th><th>Submitted (UTC)</th><th>From</th><th>Category</th><th>Subject</th><th>Message</th><th>Status</th></tr>");
                 foreach (SupportTicket t in tickets)
                 {
                     string from = t.UserId != UUID.Zero ? t.UserName : t.UserName + " (guest, " + t.ContactEmail + ")";
-                    sb.Append("<tr><td>").Append(Html(t.Created.ToString("yyyy-MM-dd HH:mm"))).Append("</td>")
+                    string ticketLink = BasePath + "/admin/support/ticket?id=" + t.ID;
+                    sb.Append("<tr><td><a href=\"").Append(ticketLink).Append("\">").Append(TicketNumber(t)).Append("</a></td>")
+                      .Append("<td>").Append(Html(t.Created.ToString("yyyy-MM-dd HH:mm"))).Append("</td>")
                       .Append("<td>").Append(Html(from)).Append("</td>")
                       .Append("<td>").Append(Html(SupportCategories.TryGetValue(t.Category, out string catLabel) ? catLabel : t.Category)).Append("</td>")
-                      .Append("<td>").Append(Html(t.Subject)).Append("</td>")
+                      .Append("<td><a href=\"").Append(ticketLink).Append("\">").Append(Html(t.Subject)).Append("</a></td>")
                       .Append("<td>").Append(Html(t.Message.Length > 200 ? t.Message.Substring(0, 200) + "..." : t.Message)).Append("</td>")
                       .Append("<td><form method=\"post\" action=\"").Append(BasePath).Append("/admin/support/status\">")
                       .Append("<input type=\"hidden\" name=\"id\" value=\"").Append(t.ID).Append("\">")
@@ -6884,6 +6916,350 @@ namespace OpenSim.Server.Handlers.WebInterface
             }
 
             WritePage(request, response, PageTitle("Support Queue"), sb.ToString());
+        }
+
+        // The original report and every reply after it, oldest first.
+        private void AppendTicketConversation(StringBuilder sb, SupportTicket ticket, bool staffView)
+        {
+            sb.Append("<div class=\"content-card\"><p class=\"news-meta\">").Append(Html(ticket.UserName))
+              .Append(" &middot; ").Append(Html(ticket.Created.ToString("yyyy-MM-dd HH:mm"))).Append(" UTC</p>")
+              .Append("<div style=\"white-space:pre-wrap;\">").Append(Html(ticket.Message)).Append("</div></div>");
+
+            foreach (SupportTicketReply r in m_SupportTicketService.GetReplies(ticket.ID))
+            {
+                // Residents see "Support", not which staff member answered.
+                string who = r.IsStaff ? (staffView ? r.AuthorName + " (staff)" : SupportSenderName()) : r.AuthorName;
+                sb.Append("<div class=\"content-card\"><p class=\"news-meta\">").Append(Html(who))
+                  .Append(" &middot; ").Append(Html(r.Created.ToString("yyyy-MM-dd HH:mm"))).Append(" UTC</p>")
+                  .Append("<div style=\"white-space:pre-wrap;\">").Append(Html(r.Message)).Append("</div></div>");
+            }
+        }
+
+        private string SupportSenderName()
+        {
+            return GetSetting("GridName", m_gridName) + " Support";
+        }
+
+        // A resident's own ticket: the conversation so far and a reply box.
+        // Answering here (not by IM or website message to a staff member)
+        // keeps every support exchange in the ticket system; an answer puts
+        // the ticket back to Open so it shows up in the queue again.
+        private void HandleSupportTicket(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            WebSession session = GetSession(request);
+            if (session == null)
+            {
+                response.Redirect(BasePath + "/login", HttpStatusCode.Redirect);
+                return;
+            }
+
+            Dictionary<string, string> form = request.HttpMethod == "POST" ? ReadForm(request) : null;
+            string idParam = form != null ? FormValue(form, "id") : request.QueryString.Get("id");
+            SupportTicket ticket = null;
+            if (m_SupportTicketService != null && UUID.TryParse(idParam, out UUID ticketId))
+                ticket = m_SupportTicketService.Get(ticketId);
+            if (ticket == null || ticket.UserId != session.PrincipalID)
+            {
+                response.StatusCode = (int)HttpStatusCode.NotFound;
+                WritePage(request, response, PageTitle("Support Ticket"),
+                        "<h1>Ticket not found</h1><p><a href=\"" + BasePath + "/support\">Back to support</a></p>");
+                return;
+            }
+
+            string flash = string.Empty;
+            if (form != null)
+            {
+                string reply = FormValue(form, "reply").Trim();
+                if (reply.Length == 0)
+                {
+                    flash = "<p class=\"error\">Please write a message.</p>";
+                }
+                else if (m_SupportTicketService.StoreReply(new SupportTicketReply
+                        {
+                            ID = UUID.Random(),
+                            TicketID = ticket.ID,
+                            AuthorID = session.PrincipalID,
+                            AuthorName = session.Name,
+                            IsStaff = false,
+                            Message = reply,
+                            Created = DateTime.UtcNow
+                        }))
+                {
+                    ticket.Status = "open";
+                    ticket.Updated = DateTime.UtcNow;
+                    m_SupportTicketService.Store(ticket);
+                    response.Redirect(BasePath + "/support/ticket?id=" + ticket.ID + "&sent=1", HttpStatusCode.Redirect);
+                    return;
+                }
+                else
+                {
+                    flash = "<p class=\"error\">Your message could not be saved. Please try again.</p>";
+                }
+            }
+            else if (request.QueryString.Get("sent") == "1")
+            {
+                flash = "<p>Your message has been added to the ticket.</p>";
+            }
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append("<h1>Support Ticket ").Append(TicketNumber(ticket)).Append(": ").Append(Html(ticket.Subject)).Append("</h1>");
+            sb.Append("<p><a href=\"").Append(BasePath).Append("/support\">Back to support</a> &middot; Status: ")
+              .Append(Html(SupportStatuses.TryGetValue(ticket.Status, out string statLabel) ? statLabel : ticket.Status)).Append("</p>");
+            sb.Append(flash);
+            AppendTicketConversation(sb, ticket, false);
+
+            sb.Append("<h2>Reply</h2>");
+            if (ticket.Status == "closed")
+                sb.Append("<p class=\"news-meta\">This ticket is closed. Writing here reopens it.</p>");
+            sb.Append("<form method=\"post\" action=\"").Append(BasePath).Append("/support/ticket\">")
+              .Append("<input type=\"hidden\" name=\"id\" value=\"").Append(ticket.ID).Append("\">")
+              .Append("<label>Message<br/><textarea name=\"reply\" rows=\"5\" required></textarea></label><br/>")
+              .Append("<button type=\"submit\">Send</button></form>");
+
+            WritePage(request, response, PageTitle("Support Ticket"), sb.ToString());
+        }
+
+        // Staff view of one ticket: the conversation, a reply box and the
+        // status. A reply is kept on the ticket; the resident is told by a
+        // website message and an in-world notice, both from "Support" and
+        // both pointing back to the ticket page, so the answer comes back
+        // through the ticket rather than to a staff member's IMs or inbox.
+        // Guests have no account, so their reply goes by email.
+        private void HandleAdminSupportTicket(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            WebSession session = GetSession(request);
+            if (session == null)
+            {
+                response.Redirect(BasePath + "/login", HttpStatusCode.Redirect);
+                return;
+            }
+            if (!session.IsAdmin)
+            {
+                response.StatusCode = (int)HttpStatusCode.Forbidden;
+                WritePage(request, response, PageTitle("Support Ticket"), "<h1>Not authorized</h1><p>This page requires a grid administrator account.</p>");
+                return;
+            }
+
+            Dictionary<string, string> form = request.HttpMethod == "POST" ? ReadForm(request) : null;
+            string idParam = form != null ? FormValue(form, "id") : request.QueryString.Get("id");
+            SupportTicket ticket = null;
+            if (m_SupportTicketService != null && UUID.TryParse(idParam, out UUID ticketId))
+                ticket = m_SupportTicketService.Get(ticketId);
+            if (ticket == null)
+            {
+                response.StatusCode = (int)HttpStatusCode.NotFound;
+                WritePage(request, response, PageTitle("Support Ticket"),
+                        "<h1>Ticket not found</h1><p><a href=\"" + BasePath + "/admin/support\">Back to the support queue</a></p>");
+                return;
+            }
+
+            bool guest = ticket.UserId == UUID.Zero;
+            bool canReply = !guest || m_smtpEnabled;
+
+            string flash = string.Empty;
+            if (form != null)
+            {
+                string reply = FormValue(form, "reply").Trim();
+                string status = FormValue(form, "status");
+                if (!SupportStatuses.ContainsKey(status))
+                    status = ticket.Status;
+
+                string outcome = null;
+                if (reply.Length > 0 && canReply)
+                    outcome = SendTicketReply(session, ticket, reply, out flash);
+
+                if (reply.Length == 0 || outcome != null)
+                {
+                    string oldStatus = ticket.Status;
+                    ticket.Status = status;
+                    ticket.Updated = DateTime.UtcNow;
+                    m_SupportTicketService.Store(ticket);
+                    LogAdminAction(session, request, outcome != null ? "support_ticket_reply" : "support_ticket_status",
+                            "support_ticket", ticket.ID.ToString(), TicketNumber(ticket), oldStatus, status);
+
+                    response.Redirect(BasePath + "/admin/support/ticket?id=" + ticket.ID + "&done=" + (outcome ?? "status"), HttpStatusCode.Redirect);
+                    return;
+                }
+            }
+            else
+            {
+                switch (request.QueryString.Get("done"))
+                {
+                    case "live": flash = "<p>Reply added. They're in-world and got the notice now; it's also in their Messages inbox.</p>"; break;
+                    case "offline": flash = "<p>Reply added. They're not in-world, so the notice waits for their next login; it's also in their Messages inbox.</p>"; break;
+                    case "inbox": flash = "<p>Reply added and sent to their Messages inbox. The in-world notice could not be sent.</p>"; break;
+                    case "ticket": flash = "<p>Reply added to the ticket, but the Messages inbox copy and in-world notice could not be sent.</p>"; break;
+                    case "email": flash = "<p>Reply added and emailed to the guest.</p>"; break;
+                    case "status": flash = "<p>Status updated.</p>"; break;
+                }
+            }
+
+            string from = guest ? ticket.UserName + " (guest, " + ticket.ContactEmail + ")" : ticket.UserName;
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append("<h1>Support Ticket ").Append(TicketNumber(ticket)).Append(": ").Append(Html(ticket.Subject)).Append("</h1>");
+            sb.Append("<p><a href=\"").Append(BasePath).Append("/admin/support\">Back to the support queue</a></p>");
+            sb.Append(flash);
+            sb.Append("<table>")
+              .Append("<tr><th>From</th><td>").Append(Html(from)).Append("</td></tr>")
+              .Append("<tr><th>Category</th><td>").Append(Html(SupportCategories.TryGetValue(ticket.Category, out string catLabel) ? catLabel : ticket.Category)).Append("</td></tr>")
+              .Append("<tr><th>Status</th><td>").Append(Html(SupportStatuses.TryGetValue(ticket.Status, out string statLabel) ? statLabel : ticket.Status)).Append("</td></tr>")
+              .Append("<tr><th>Updated</th><td>").Append(Html(ticket.Updated.ToString("yyyy-MM-dd HH:mm"))).Append(" UTC</td></tr>")
+              .Append("</table>");
+            AppendTicketConversation(sb, ticket, true);
+
+            sb.Append("<h2>Reply</h2>");
+            if (guest)
+                sb.Append(m_smtpEnabled
+                        ? "<p class=\"news-meta\">Guest ticket: your reply is emailed to " + Html(ticket.ContactEmail) + ".</p>"
+                        : "<p class=\"news-meta\">Guest ticket, and email is not set up on this grid: reply to " + Html(ticket.ContactEmail) + " yourself. You can still change the status here.</p>");
+            else
+                sb.Append("<p class=\"news-meta\">Your reply is added to the ticket and ").Append(Html(ticket.UserName))
+                  .Append(" gets a notice in-world and in their Messages inbox, both from \"").Append(Html(SupportSenderName()))
+                  .Append("\" and pointing to this ticket, so they answer here and not by IM.</p>");
+
+            string selected = ticket.Status == "open" ? "in_progress" : ticket.Status;
+            sb.Append("<form method=\"post\" action=\"").Append(BasePath).Append("/admin/support/ticket\">")
+              .Append("<input type=\"hidden\" name=\"id\" value=\"").Append(ticket.ID).Append("\">");
+            if (canReply)
+                sb.Append("<label>Message<br/><textarea name=\"reply\" rows=\"6\"></textarea></label><br/>");
+            sb.Append("<label>Status<br/><select name=\"status\">");
+            foreach (KeyValuePair<string, string> kv in SupportStatuses)
+                sb.Append("<option value=\"").Append(kv.Key).Append("\"").Append(kv.Key == selected ? " selected" : string.Empty).Append(">").Append(Html(kv.Value)).Append("</option>");
+            sb.Append("</select></label><br/>")
+              .Append("<button type=\"submit\">").Append(canReply ? "Send reply / update status" : "Update status").Append("</button></form>");
+
+            WritePage(request, response, PageTitle("Support Ticket"), sb.ToString());
+        }
+
+        // Keeps the reply on the ticket and tells the resident. Returns how
+        // they were told ("live", "offline", "inbox", "ticket", "email"), or
+        // null with an error flash when the reply could not be sent at all.
+        private string SendTicketReply(WebSession session, SupportTicket ticket, string reply, out string flash)
+        {
+            flash = string.Empty;
+            string number = TicketNumber(ticket);
+            string title = "Support ticket " + (number.Length > 0 ? number + ": " : string.Empty) + ticket.Subject;
+            string ticketUrl = m_publicBaseUrl + BasePath + "/support/ticket?id=" + ticket.ID;
+
+            if (ticket.UserId == UUID.Zero)
+            {
+                if (!m_smtpEnabled || string.IsNullOrEmpty(ticket.ContactEmail))
+                {
+                    flash = "<p class=\"error\">Email is not set up on this grid; reply to " + Html(ticket.ContactEmail) + " yourself.</p>";
+                    return null;
+                }
+                string body = "Hello " + ticket.UserName + ",\n\n" + reply
+                        + "\n\n---\nTo add to this, open a new ticket at " + m_publicBaseUrl + BasePath + "/support"
+                        + (number.Length > 0 ? " and mention ticket " + number : string.Empty) + ".";
+                if (!SendEmail(ticket.ContactEmail, SupportSenderName() + " - " + title, body))
+                {
+                    flash = "<p class=\"error\">The email could not be sent; see the Robust log.</p>";
+                    return null;
+                }
+                StoreStaffReply(session, ticket, reply);
+                return "email";
+            }
+
+            if (!StoreStaffReply(session, ticket, reply))
+            {
+                flash = "<p class=\"error\">The reply could not be saved.</p>";
+                return null;
+            }
+
+            // Website copy from "Support" (no sender avatar), so the inbox's
+            // Reply goes to the ticket, not to a staff member.
+            bool inboxed = false;
+            if (m_MessagingService != null)
+            {
+                inboxed = m_MessagingService.Store(new WebMessage
+                {
+                    ID = UUID.Random(),
+                    SenderID = UUID.Zero,
+                    ReceiverID = ticket.UserId,
+                    Subject = title.Length > 150 ? title.Substring(0, 147) + "..." : title,
+                    Body = reply + "\n\n---\nTo answer, reply on your ticket: " + ticketUrl,
+                    Created = DateTime.UtcNow
+                });
+            }
+
+            string notice = "Support replied to your ticket" + (number.Length > 0 ? " " + number : string.Empty)
+                    + " (" + ticket.Subject + "). Read it and answer on the website, not by IM: " + ticketUrl;
+            string told = SendSupportNotice(ticket.UserId, notice);
+            if (told == null)
+                return inboxed ? "inbox" : "ticket";
+            return told;
+        }
+
+        private bool StoreStaffReply(WebSession session, SupportTicket ticket, string reply)
+        {
+            return m_SupportTicketService.StoreReply(new SupportTicketReply
+            {
+                ID = UUID.Random(),
+                TicketID = ticket.ID,
+                AuthorID = session.PrincipalID,
+                AuthorName = session.Name,
+                IsStaff = true,
+                Message = reply,
+                Created = DateTime.UtcNow
+            });
+        }
+
+        // An in-world notice from "Support": sent as an object message, which
+        // the viewer shows in chat but cannot be answered, so residents are
+        // not led into IMing a staff member. Delivered live to the region the
+        // resident is in, or kept for their next login. Returns "live",
+        // "offline", or null when neither worked.
+        private string SendSupportNotice(UUID toId, string text)
+        {
+            GridInstantMessage im = new GridInstantMessage
+            {
+                imSessionID = UUID.Random().Guid,
+                fromAgentID = UUID.Zero.Guid,
+                toAgentID = toId.Guid,
+                timestamp = (uint)Util.UnixTimeSinceEpoch(),
+                fromAgentName = SupportSenderName(),
+                message = text,
+                dialog = (byte)InstantMessageDialog.MessageFromObject,
+                fromGroup = false,
+                offline = 0,
+                ParentEstateID = 0,
+                Position = Vector3.Zero,
+                RegionID = UUID.Zero.Guid,
+                binaryBucket = Array.Empty<byte>()
+            };
+
+            try
+            {
+                GridUserInfo info = m_GridUserService?.GetGridUserInfo(toId.ToString());
+                if (info != null && info.Online && !info.LastRegionID.IsZero() && m_GridService != null)
+                {
+                    GridRegion region = m_GridService.GetRegionByUUID(UUID.Zero, info.LastRegionID);
+                    if (region != null && !string.IsNullOrEmpty(region.ServerURI) &&
+                        OpenSim.Services.Connectors.InstantMessage.InstantMessageServiceConnector.SendInstantMessage(region.ServerURI, im, m_messageKey))
+                        return "live";
+                }
+            }
+            catch (Exception e)
+            {
+                m_log.Warn("[WEB INTERFACE]: live support notice to " + toId + " failed: " + e.Message);
+            }
+
+            if (m_OfflineIMService != null)
+            {
+                try
+                {
+                    im.offline = 1;
+                    if (m_OfflineIMService.StoreMessage(im, out string reason))
+                        return "offline";
+                    m_log.Warn("[WEB INTERFACE]: could not keep support notice for " + toId + ": " + reason);
+                }
+                catch (Exception e)
+                {
+                    m_log.Warn("[WEB INTERFACE]: could not keep support notice for " + toId + ": " + e.Message);
+                }
+            }
+            return null;
         }
 
         private void HandleAdminSupportStatus(IOSHttpRequest request, IOSHttpResponse response)
@@ -17913,7 +18289,7 @@ namespace OpenSim.Server.Handlers.WebInterface
         // per-owner/per-address throttling and in-grid-mailbox routing that
         // exists there for llEmail abuse prevention, which doesn't apply to
         // a grid-operator-configured, self-triggered password reset.
-        private void SendEmail(string toAddress, string subject, string body)
+        private bool SendEmail(string toAddress, string subject, string body)
         {
             try
             {
@@ -17936,10 +18312,12 @@ namespace OpenSim.Server.Handlers.WebInterface
                     client.Send(message);
                     client.Disconnect(true);
                 }
+                return true;
             }
             catch (Exception e)
             {
                 m_log.Error("[WEB INTERFACE]: Failed to send email to " + toAddress, e);
+                return false;
             }
         }
 

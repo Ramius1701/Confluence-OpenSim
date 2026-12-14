@@ -41,5 +41,15 @@ namespace OpenSim.Services.SupportTicketService
         {
             return m_Database.Store(ticket);
         }
+
+        public List<SupportTicketReply> GetReplies(UUID ticketId)
+        {
+            return m_Database.GetReplies(ticketId);
+        }
+
+        public bool StoreReply(SupportTicketReply reply)
+        {
+            return m_Database.StoreReply(reply);
+        }
     }
 }

@@ -91,7 +91,13 @@ alongside the existing support-ticket system.
   world map and search results.
 - A viewer download page.
 - A live grid-capability "Features" page.
-- Guest support tickets.
+- Support tickets, for residents and guests. Tickets are numbered (#1,
+  #2, ...) and each one keeps its whole conversation. Staff reply from the
+  admin queue; the resident gets an in-world notice and a copy in their
+  website Messages inbox, both from "Support" and both pointing to the
+  ticket page, where they answer. Neither can be answered by IM, so
+  support stays in the ticket system. Guests get the reply by email when
+  SMTP is set up.
 - Admin-managed static pages (About/ToS/DMCA) and news/events feeds.
 
 ### Resident self-service

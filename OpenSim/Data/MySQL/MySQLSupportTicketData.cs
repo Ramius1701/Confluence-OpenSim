@@ -32,7 +32,7 @@ namespace OpenSim.Data.MySQL
         }
 
         private const string Columns =
-                "ID, UserId, UserName, ContactEmail, Category, Subject, Message, Status, Created, Updated";
+                "ID, UserId, UserName, ContactEmail, Category, Subject, Message, Status, Created, Updated, Number";
 
         public SupportTicket Get(UUID id)
         {
@@ -93,7 +93,7 @@ namespace OpenSim.Data.MySQL
 
                 using (MySqlCommand cmd = new MySqlCommand(
                         "SELECT " + Columns + " FROM support_tickets " +
-                        "ORDER BY (Status = 'closed'), Created DESC LIMIT ?start, ?count", dbcon))
+                        "ORDER BY (Status = 'closed'), Updated DESC LIMIT ?start, ?count", dbcon))
                 {
                     cmd.Parameters.AddWithValue("?start", start < 0 ? 0 : start);
                     cmd.Parameters.AddWithValue("?count", count <= 0 ? 50 : count);
@@ -115,9 +115,31 @@ namespace OpenSim.Data.MySQL
             {
                 dbcon.Open();
 
-                using (MySqlCommand cmd = new MySqlCommand(
-                        "REPLACE INTO support_tickets (" + Columns + ") " +
-                        "VALUES (?ID, ?UserId, ?UserName, ?ContactEmail, ?Category, ?Subject, ?Message, ?Status, ?Created, ?Updated)", dbcon))
+                // An existing ticket keeps its Number. Not REPLACE INTO (that
+                // deletes and re-inserts, so a new Number on every update) and
+                // not ON DUPLICATE KEY UPDATE (InnoDB spends an AUTO_INCREMENT
+                // value on each update, leaving gaps in the numbering).
+                if (ticket.Number == 0)
+                {
+                    using (MySqlCommand find = new MySqlCommand(
+                            "SELECT Number FROM support_tickets WHERE ID = ?ID", dbcon))
+                    {
+                        find.Parameters.AddWithValue("?ID", ticket.ID.ToString());
+                        object existing = find.ExecuteScalar();
+                        if (existing != null && !(existing is DBNull))
+                            ticket.Number = Convert.ToInt32(existing);
+                    }
+                }
+
+                bool isNew = ticket.Number == 0;
+                string sql = isNew
+                        ? "INSERT INTO support_tickets (ID, UserId, UserName, ContactEmail, Category, Subject, Message, Status, Created, Updated) " +
+                          "VALUES (?ID, ?UserId, ?UserName, ?ContactEmail, ?Category, ?Subject, ?Message, ?Status, ?Created, ?Updated)"
+                        : "UPDATE support_tickets SET UserId = ?UserId, UserName = ?UserName, ContactEmail = ?ContactEmail, " +
+                          "Category = ?Category, Subject = ?Subject, Message = ?Message, Status = ?Status, " +
+                          "Created = ?Created, Updated = ?Updated WHERE ID = ?ID";
+
+                using (MySqlCommand cmd = new MySqlCommand(sql, dbcon))
                 {
                     cmd.Parameters.AddWithValue("?ID", ticket.ID.ToString());
                     cmd.Parameters.AddWithValue("?UserId", ticket.UserId.ToString());
@@ -129,6 +151,68 @@ namespace OpenSim.Data.MySQL
                     cmd.Parameters.AddWithValue("?Status", ticket.Status);
                     cmd.Parameters.AddWithValue("?Created", Utils.DateTimeToUnixTime(ticket.Created));
                     cmd.Parameters.AddWithValue("?Updated", Utils.DateTimeToUnixTime(ticket.Updated));
+
+                    int rows = cmd.ExecuteNonQuery();
+                    if (isNew && rows > 0)
+                        ticket.Number = (int)cmd.LastInsertedId;
+                    // An UPDATE that changes nothing reports 0 rows; the row is still there.
+                    return isNew ? rows > 0 : true;
+                }
+            }
+        }
+
+        private const string ReplyColumns = "ID, TicketID, AuthorID, AuthorName, IsStaff, Message, Created";
+
+        public List<SupportTicketReply> GetReplies(UUID ticketId)
+        {
+            List<SupportTicketReply> results = new List<SupportTicketReply>();
+
+            using (MySqlConnection dbcon = new MySqlConnection(m_connectionString))
+            {
+                dbcon.Open();
+
+                using (MySqlCommand cmd = new MySqlCommand(
+                        "SELECT " + ReplyColumns + " FROM support_ticket_replies WHERE TicketID = ?TicketID ORDER BY Created, ID", dbcon))
+                {
+                    cmd.Parameters.AddWithValue("?TicketID", ticketId.ToString());
+
+                    using (IDataReader reader = cmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                            results.Add(new SupportTicketReply
+                            {
+                                ID = UUID.Parse(reader.GetString(0)),
+                                TicketID = UUID.Parse(reader.GetString(1)),
+                                AuthorID = UUID.Parse(reader.GetString(2)),
+                                AuthorName = reader.GetString(3),
+                                IsStaff = Convert.ToInt32(reader.GetValue(4)) != 0,
+                                Message = reader.GetString(5),
+                                Created = Utils.UnixTimeToDateTime(Convert.ToUInt32(reader.GetValue(6)))
+                            });
+                    }
+                }
+            }
+
+            return results;
+        }
+
+        public bool StoreReply(SupportTicketReply reply)
+        {
+            using (MySqlConnection dbcon = new MySqlConnection(m_connectionString))
+            {
+                dbcon.Open();
+
+                using (MySqlCommand cmd = new MySqlCommand(
+                        "INSERT INTO support_ticket_replies (" + ReplyColumns + ") " +
+                        "VALUES (?ID, ?TicketID, ?AuthorID, ?AuthorName, ?IsStaff, ?Message, ?Created)", dbcon))
+                {
+                    cmd.Parameters.AddWithValue("?ID", reply.ID.ToString());
+                    cmd.Parameters.AddWithValue("?TicketID", reply.TicketID.ToString());
+                    cmd.Parameters.AddWithValue("?AuthorID", reply.AuthorID.ToString());
+                    cmd.Parameters.AddWithValue("?AuthorName", reply.AuthorName);
+                    cmd.Parameters.AddWithValue("?IsStaff", reply.IsStaff ? 1 : 0);
+                    cmd.Parameters.AddWithValue("?Message", reply.Message);
+                    cmd.Parameters.AddWithValue("?Created", Utils.DateTimeToUnixTime(reply.Created));
 
                     return cmd.ExecuteNonQuery() > 0;
                 }
@@ -148,7 +232,8 @@ namespace OpenSim.Data.MySQL
                 Message = reader.GetString(6),
                 Status = reader.GetString(7),
                 Created = Utils.UnixTimeToDateTime(Convert.ToUInt32(reader.GetValue(8))),
-                Updated = Utils.UnixTimeToDateTime(Convert.ToUInt32(reader.GetValue(9)))
+                Updated = Utils.UnixTimeToDateTime(Convert.ToUInt32(reader.GetValue(9))),
+                Number = Convert.ToInt32(reader.GetValue(10))
             };
         }
     }
