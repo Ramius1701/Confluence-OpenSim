@@ -30554,3 +30554,6 @@ empty-password check (owner OK needed).
 - Tests: 8 Tranquillity, 15 friendship caps, 4 support tickets (SQLite). The MySQL and PostgreSQL ticket paths
   build but were not run here, and the new web pages and live in-world notice need checking after deploy.
 
+- Deployed 2026-12-15 (66bffb542e, 214 files per target, move-aside, 0 problems). Robust relaunched 08:18: the
+  MySQL ticket migration ran on live (SupportTickets revision 2 to 4) with no errors. All 15 regions relaunched one at a
+  time 08:23-08:36 and started cleanly; the only errors were the known missing assets and a damaged Region C mesh.
