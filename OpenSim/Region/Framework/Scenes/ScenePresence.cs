@@ -5103,6 +5103,16 @@ namespace OpenSim.Region.Framework.Scenes
             GodController.RequestGodMode(godStatus);
             if (wasgod != IsViewerUIGod)
                 parcelGodCheck(m_currentParcelUUID);
+
+            // God mode changes what others' scripts and parcels see of this
+            // avatar (sensors skip it, parcel bans and hiding don't apply), so
+            // keep a record of who switched it on or off, and where.
+            if (wasgod != IsViewerUIGod)
+                m_log.InfoFormat("[GOD MODE]: {0} {1} turned god mode {2} in {3}",
+                        Name, UUID, IsViewerUIGod ? "ON" : "off", Scene.RegionInfo.RegionName);
+            else if (godStatus && !IsViewerUIGod)
+                m_log.InfoFormat("[GOD MODE]: {0} {1} asked for god mode in {2} without god rights here; refused",
+                        Name, UUID, Scene.RegionInfo.RegionName);
         }
 
         #region Child Agent Updates
@@ -5303,6 +5313,9 @@ namespace OpenSim.Region.Framework.Scenes
             //    Name, m_scene.RegionInfo.RegionName, m_callbackURI);
 
             GodController.SetState(cAgent.GodData);
+            if (IsViewerUIGod)
+                m_log.InfoFormat("[GOD MODE]: {0} {1} arrived in {2} with god mode ON",
+                        Name, UUID, Scene.RegionInfo.RegionName);
 
             m_pos = cAgent.Position;
             m_velocity = cAgent.Velocity;
