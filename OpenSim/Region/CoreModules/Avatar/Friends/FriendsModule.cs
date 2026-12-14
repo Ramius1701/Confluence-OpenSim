@@ -33,6 +33,7 @@ using Nini.Config;
 using OpenMetaverse;
 using Mono.Addins;
 using OpenSim.Framework;
+using Caps = OpenSim.Framework.Capabilities.Caps;
 using OpenSim.Framework.Servers.HttpServer;
 using OpenSim.Framework.Servers;
 using OpenSim.Region.Framework.Interfaces;
@@ -216,6 +217,11 @@ namespace OpenSim.Region.CoreModules.Avatar.Friends
             scene.EventManager.OnClientClosed += OnClientClosed;
             scene.EventManager.OnMakeRootAgent += OnMakeRootAgent;
             scene.EventManager.OnClientLogin += OnClientLogin;
+
+            EventManager.RegisterCapsEvent onCaps = (agentID, caps) => RegisterFriendshipCaps(scene, agentID, caps);
+            lock (m_FriendshipCapsHandlers)
+                m_FriendshipCapsHandlers[scene] = onCaps;
+            scene.EventManager.OnRegisterCaps += onCaps;
         }
 
         public virtual void RegionLoaded(Scene scene) {}
@@ -226,7 +232,108 @@ namespace OpenSim.Region.CoreModules.Avatar.Friends
                 return;
 
             m_Scenes.Remove(scene);
+            lock (m_FriendshipCapsHandlers)
+            {
+                if (m_FriendshipCapsHandlers.Remove(scene, out EventManager.RegisterCapsEvent onCaps))
+                    scene.EventManager.OnRegisterCaps -= onCaps;
+            }
         }
+
+        #region AcceptFriendship / DeclineFriendship capabilities
+
+        // [Confluence] A viewer answers a friendship offer over UDP to the simulator that delivered the offer, not to the
+        // region it is in when the resident clicks. On a grid where each region is its own simulator, an offer re-sent
+        // at login and answered after a teleport went to a simulator that had closed the agent's circuit, and was
+        // dropped without a trace; the offer came back at every login. Second Life's answer is these two region
+        // capabilities, which viewers use for an offer marked offline (SendFriendsOnlineIfNeeded marks the ones it
+        // re-sends at login): Accept is a POST and Decline a DELETE (Firestorm, Cool VL Viewer, the LL viewer), each
+        // with ?from=<offerer>. Either works only for an offer that is actually pending for this agent.
+
+        private readonly Dictionary<Scene, EventManager.RegisterCapsEvent> m_FriendshipCapsHandlers = new();
+
+        private static readonly byte[] FriendshipCapSuccess = Util.UTF8.GetBytes("<llsd><map><key>success</key><boolean>1</boolean></map></llsd>");
+        private static readonly byte[] FriendshipCapFailure = Util.UTF8.GetBytes("<llsd><map><key>success</key><boolean>0</boolean></map></llsd>");
+
+        private void RegisterFriendshipCaps(Scene scene, UUID agentID, Caps caps)
+        {
+            caps.RegisterSimpleHandler("AcceptFriendship",
+                new SimpleStreamHandler("/" + UUID.Random(), (req, resp) => HandleFriendshipCap(scene, agentID, req, resp, true)));
+            caps.RegisterSimpleHandler("DeclineFriendship",
+                new SimpleStreamHandler("/" + UUID.Random(), (req, resp) => HandleFriendshipCap(scene, agentID, req, resp, false)));
+        }
+
+        private void HandleFriendshipCap(Scene scene, UUID agentID, IOSHttpRequest httpRequest, IOSHttpResponse httpResponse, bool accept)
+        {
+            httpRequest.QueryAsDictionary.TryGetValue("from", out string from);
+            httpResponse.StatusCode = AnswerFriendshipOfferByCap(scene, agentID, httpRequest.HttpMethod, from, accept, out bool success);
+            if (httpResponse.StatusCode == (int)System.Net.HttpStatusCode.OK)
+            {
+                httpResponse.ContentType = "application/llsd+xml";
+                httpResponse.RawBuffer = success ? FriendshipCapSuccess : FriendshipCapFailure;
+            }
+        }
+
+        /// <summary>
+        /// The AcceptFriendship (POST) / DeclineFriendship (DELETE) capability: answers the pending offer from
+        /// <paramref name="from"/> for the root agent <paramref name="agentID"/>. Returns the HTTP status; on 200,
+        /// <paramref name="success"/> says whether there was a pending offer to answer.
+        /// </summary>
+        public int AnswerFriendshipOfferByCap(Scene scene, UUID agentID, string method, string from, bool accept, out bool success)
+        {
+            success = false;
+            if (accept ? method != "POST" : method != "DELETE" && method != "POST")
+                return (int)System.Net.HttpStatusCode.MethodNotAllowed;
+
+            if (from is null || !UUID.TryParse(from.Trim('"'), out UUID friendID) || friendID.IsZero() || friendID == agentID)
+                return (int)System.Net.HttpStatusCode.BadRequest;
+
+            ScenePresence sp = scene.GetScenePresence(agentID);
+            if (sp is null || sp.IsDeleted || sp.IsChildAgent || sp.ControllingClient is null)
+                return (int)System.Net.HttpStatusCode.Gone;
+
+            IClientAPI client = sp.ControllingClient;
+            if (!HasPendingOfferFrom(client, friendID))
+            {
+                m_log.DebugFormat("[FRIENDS]: {0} answered a friendship offer from {1} that is not pending", agentID, friendID);
+                return (int)System.Net.HttpStatusCode.OK;
+            }
+
+            if (accept)
+                OnApproveFriendRequest(client, friendID, new List<UUID>());
+            else
+                OnDenyFriendRequest(client, friendID, null);
+            success = true;
+            return (int)System.Net.HttpStatusCode.OK;
+        }
+
+        /// <summary>
+        /// True when friendID has offered friendship to this agent and it is not yet answered: the agent's own row was
+        /// stored backwards by the offer and the offerer has granted nothing yet. A foreign (HG) offerer is stored by
+        /// its universal identifier, which starts with its UUID. Reads the service again when the cache has nothing,
+        /// since an offer made while the agent was already here is written to the service, not to this cache.
+        /// </summary>
+        protected bool HasPendingOfferFrom(IClientAPI client, UUID friendID)
+        {
+            if (IsPendingOfferFrom(GetFriendsFromCache(client.AgentId), friendID))
+                return true;
+            RecacheFriends(client);
+            return IsPendingOfferFrom(GetFriendsFromCache(client.AgentId), friendID);
+        }
+
+        private static bool IsPendingOfferFrom(FriendInfo[] friends, UUID friendID)
+        {
+            if (friends is null)
+                return false;
+            string id = friendID.ToString();
+            foreach (FriendInfo fi in friends)
+            {
+                if (fi.TheirFlags == -1 && fi.Friend is not null && fi.Friend.StartsWith(id, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        #endregion
 
         public virtual string Name
         {
@@ -498,7 +605,9 @@ namespace OpenSim.Region.CoreModules.Avatar.Friends
                     continue;
                 }
 
-                im.offline = 0;
+                // Marked offline: the offer was stored while the resident was away, and the viewer then answers through
+                // the AcceptFriendship/DeclineFriendship capability of the region it is in, not over UDP to this one.
+                im.offline = 1;
                 im.fromAgentID = fromAgentID.Guid;
                 im.fromAgentName = firstname + " " + lastname;
                 im.imSessionID = im.fromAgentID;

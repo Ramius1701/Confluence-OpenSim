@@ -84,9 +84,10 @@ namespace OpenSim.Data.Null
                 {
                     lst.ForEach(f =>
                     {
-                        FriendsData f2 = m_Data.Find(candidateF2 => f.Friend == candidateF2.PrincipalID);
-                        if (f2 != null)
-                            f.Data["TheirFlags"] = f2.Data["Flags"];
+                        // As the MySQL store: the reverse row is the one from the friend back to this user, and
+                        // TheirFlags is -1 when there is none (an offer not yet answered).
+                        FriendsData f2 = m_Data.Find(candidateF2 => f.Friend == candidateF2.PrincipalID && candidateF2.Friend == f.PrincipalID);
+                        f.Data["TheirFlags"] = f2 != null ? f2.Data["Flags"] : "-1";
 
     //                    m_log.DebugFormat(
     //                        "[NULL FRIENDS DATA]: Got {0} {1} {2} for {3}",
@@ -110,8 +111,12 @@ namespace OpenSim.Data.Null
 //            m_log.DebugFormat(
 //                "[NULL FRIENDS DATA]: Storing {0} {1} {2}", data.PrincipalID, data.Friend, data.Data["Flags"]);
 
+            // As the MySQL store's "replace into": one row per principal and friend.
             lock (m_Data)
+            {
+                m_Data.RemoveAll(d => d.PrincipalID == data.PrincipalID && d.Friend == data.Friend);
                 m_Data.Add(data);
+            }
 
             return true;
         }
