@@ -30570,3 +30570,8 @@ empty-password check (owner OK needed).
 - Ticket replies: a resident who is in-world also gets a blue notification box (region console "alert-user" with
   text starting "/", which viewers show as a persistent system notification, not a tip). Robust only.
 - Full suite: 7082 passed, 2 skipped, 1 failed (RegionIdleTests timing test; its file passes alone, 38/38).
+
+- Deployed 2026-12-16 (2bd9e88923, 214 files per target, move-aside, 0 problems). Robust relaunched 04:04 cleanly.
+  All 15 regions relaunched one at a time 04:07-04:19 and started cleanly; the only errors were the known missing
+  assets and one presence-service refusal on Region A at 04:04 while Robust was restarting. No `[OBJECT ACCESS]`
+  lines yet after startup.
