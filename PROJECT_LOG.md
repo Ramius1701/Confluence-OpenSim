@@ -30557,3 +30557,16 @@ empty-password check (owner OK needed).
 - Deployed 2026-12-15 (66bffb542e, 214 files per target, move-aside, 0 problems). Robust relaunched 08:18: the
   MySQL ticket migration ran on live (SupportTickets revision 2 to 4) with no errors. All 15 regions relaunched one at a
   time 08:23-08:36 and started cleanly; the only errors were the known missing assets and a damaged Region C mesh.
+
+## Object-access log, ticket reply alert, god mode and sensors (2026-12-16)
+- Resident 2's sensor doors on Region J ignored him: tested live with the new god-mode log (ON 17:51, off 17:52,
+  doors failed only in between). Both engines leave god-mode avatars out of sensor scans (YEngine SensorRepeat.cs:633,
+  upstream since 2008; Phlox SensorRepeat.cs:403). Kept as is; touch still works.
+- The god-mode log does not show admin rights used on objects: PermissionsModule.IsGridAdministrator checks only the
+  account's UserLevel (200+) when allow_grid_gods is on, not the viewer's god mode. Added `[OBJECT ACCESS]` lines
+  (Scene.LogObjectAccess) for take, take copy, god take copy, delete, return, shift-drag duplicate, owner change,
+  permission change (by an actor with god rights) and copying an item out of an object's contents, each only when the
+  actor is not the owner. 5 tests (ObjectAccessLogTests).
+- Ticket replies: a resident who is in-world also gets a blue notification box (region console "alert-user" with
+  text starting "/", which viewers show as a persistent system notification, not a tip). Robust only.
+- Full suite: 7082 passed, 2 skipped, 1 failed (RegionIdleTests timing test; its file passes alone, 38/38).

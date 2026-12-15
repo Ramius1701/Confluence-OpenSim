@@ -96,8 +96,18 @@ alongside the existing support-ticket system.
   admin queue; the resident gets an in-world notice and a copy in their
   website Messages inbox, both from "Support" and both pointing to the
   ticket page, where they answer. Neither can be answered by IM, so
-  support stays in the ticket system. Guests get the reply by email when
+  support stays in the ticket system. A resident who is in-world at the
+  time also gets a blue notification box that stays in the viewer's
+  notification list until dismissed. Guests get the reply by email when
   SMTP is set up.
+- Admin-rights audit lines in each region log: `[GOD MODE]` when someone
+  switches god mode on or off (or is refused it, or arrives with it on),
+  and `[OBJECT ACCESS]` whenever someone takes, copies, deletes, returns,
+  duplicates, re-owns, changes the permissions of, or copies the contents
+  out of an object they do not own, with the owner, creator, region and
+  position, and "(god rights)" when the actor has admin rights. Grid gods
+  (`allow_grid_gods`, user level 200+) have rights over every object
+  whether or not god mode is switched on, so this is how their use shows.
 - Admin-managed static pages (About/ToS/DMCA) and news/events feeds.
 
 ### Resident self-service

@@ -7186,6 +7186,8 @@ namespace OpenSim.Server.Handlers.WebInterface
             string notice = "Support replied to your ticket" + (number.Length > 0 ? " " + number : string.Empty)
                     + " (" + ticket.Subject + "). Read it and answer on the website, not by IM: " + ticketUrl;
             string told = SendSupportNotice(ticket.UserId, notice);
+            SendSupportAlert(ticket.UserId, "Support replied to your ticket" + (number.Length > 0 ? " " + number : string.Empty)
+                    + ". Read it and answer on the website: " + ticketUrl);
             if (told == null)
                 return inboxed ? "inbox" : "ticket";
             return told;
@@ -7203,6 +7205,32 @@ namespace OpenSim.Server.Handlers.WebInterface
                 Message = reply,
                 Created = DateTime.UtcNow
             });
+        }
+
+        // A blue notification box for a resident who is in-world right now,
+        // through the region's "alert-user" console command (DialogModule).
+        // Text starting with "/" is shown by viewers as a system notification
+        // that stays in the notification list until dismissed, and it has no
+        // reply box. Best effort, on top of SendSupportNotice: a resident who
+        // is offline, or whose region cannot be reached, gets only the notice.
+        private void SendSupportAlert(UUID toId, string text)
+        {
+            if (string.IsNullOrEmpty(m_webConsoleSecret) || m_UserAccountService == null)
+                return;
+            try
+            {
+                GridRegion region = FindOnlineUserRegion(toId);
+                UserAccount account = region != null ? m_UserAccountService.GetUserAccount(UUID.Zero, toId) : null;
+                if (account == null || string.IsNullOrEmpty(region.ServerURI))
+                    return;
+                // the console splits on spaces and quotes; keep the text one plain line
+                string line = text.Replace("\"", "'").Replace('\r', ' ').Replace('\n', ' ');
+                RunRegionConsoleCommand(region, "alert-user " + account.FirstName + " " + account.LastName + " /" + line);
+            }
+            catch (Exception e)
+            {
+                m_log.Warn("[WEB INTERFACE]: support alert to " + toId + " failed: " + e.Message);
+            }
         }
 
         // An in-world notice from "Support": sent as an object message, which

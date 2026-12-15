@@ -2236,6 +2236,7 @@ namespace OpenSim.Region.Framework.Scenes
 
                     if (original.OwnerID.NotEqual(AgentID))
                     {
+                        m_parentScene.LogObjectAccess(AgentID, original, "duplicated (the copy is theirs)");
                         copy.SetOwner(AgentID, GroupID);
 
                         if (m_parentScene.Permissions.PropagatePermissions())

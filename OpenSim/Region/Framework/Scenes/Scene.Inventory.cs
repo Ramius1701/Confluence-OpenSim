@@ -1632,6 +1632,9 @@ namespace OpenSim.Region.Framework.Scenes
             InventoryItemBase item = MoveTaskInventoryItem(remoteClient, folderId, part, itemId, out string message);
             if (item is null)
                 remoteClient.SendAgentAlertMessage(message, false);
+            else
+                LogObjectAccess(remoteClient.AgentId, part.ParentGroup, "copied \"" + taskItem.Name + "\" out of the contents of",
+                        "item owner " + ObjectAccessName(taskItem.OwnerID) + ", creator " + ObjectAccessName(taskItem.CreatorID));
         }
 
         /// <summary>
@@ -2481,14 +2484,20 @@ namespace OpenSim.Region.Framework.Scenes
                     case DeRezAction.SaveToExistingUserInventoryItem:
                     {
                         if (Permissions.CanTakeCopyObject(grp, sp))
+                        {
                             takeCopyGroups.Add(grp);
+                            LogObjectAccess(remoteClient.AgentId, grp, "saved a copy of");
+                        }
                         break;
                     }
 
                     case DeRezAction.TakeCopy:
                     {
                         if (Permissions.CanTakeCopyObject(grp, sp))
+                        {
                             takeCopyGroups.Add(grp);
+                            LogObjectAccess(remoteClient.AgentId, grp, "took a copy of");
+                        }
                         else                                  
                             noPermtakeCopyGroups.Add(grp);
                         break;
@@ -2497,14 +2506,20 @@ namespace OpenSim.Region.Framework.Scenes
                     case DeRezAction.Take:
                     {
                         if (Permissions.CanTakeObject(grp, sp))
+                        {
                             takeDeleteGroups.Add(grp);
+                            LogObjectAccess(remoteClient.AgentId, grp, "took");
+                        }
                         break;
                     }
 
                     case DeRezAction.GodTakeCopy:
                     {
                         if((remoteClient is not null) && Permissions.IsGod(remoteClient.AgentId))
+                        {
                             takeCopyGroups.Add(grp);
+                            LogObjectAccess(remoteClient.AgentId, grp, "took a god copy of");
+                        }
                         break;
                     }
 
@@ -2512,6 +2527,7 @@ namespace OpenSim.Region.Framework.Scenes
                     {
                         if (Permissions.CanDeleteObject(grp, remoteClient))
                         {
+                            LogObjectAccess(remoteClient.AgentId, grp, "deleted (to their trash)");
                             if(m_useTrashOnDelete || grp.OwnerID.NotEqual(sp.UUID))
                                 takeDeleteGroups.Add(grp);
                             else
@@ -2527,6 +2543,7 @@ namespace OpenSim.Region.Framework.Scenes
                             if (Permissions.CanReturnObjects( null, remoteClient, new List<SceneObjectGroup>() {grp}))
                             {
                                 takeDeleteGroups.Add(grp);
+                                LogObjectAccess(remoteClient.AgentId, grp, "returned");
                                 if (AddToReturns)
                                     AddReturn(grp.OwnerID.Equals(grp.GroupID) ? grp.LastOwnerID : grp.OwnerID, grp.Name, grp.AbsolutePosition,
                                             "parcel owner return");
@@ -3175,6 +3192,41 @@ namespace OpenSim.Region.Framework.Scenes
             EventManager.TriggerGetScriptRunning(controllingClient, objectID, itemID);
         }
 
+        // [OBJECT ACCESS]: one line each time someone takes, copies, deletes, returns, re-owns, changes the
+        // permissions of, or copies the contents out of an object they do not own, so grid owners can see
+        // how admin rights are used ("(god rights)" marks an actor with them). The owner's own actions and
+        // auto-return are not logged.
+        internal void LogObjectAccess(UUID actorID, SceneObjectGroup grp, string action, string detail = null)
+        {
+            if (grp is null || actorID.IsZero() || actorID.Equals(grp.OwnerID))
+                return;
+            try
+            {
+                m_log.InfoFormat("[OBJECT ACCESS]: {0} {1}{2} {3} \"{4}\" {5} owned by {6} {7}, creator {8} {9}, in {10} at {11}{12}",
+                        ObjectAccessName(actorID), actorID, Permissions.IsGod(actorID) ? " (god rights)" : string.Empty,
+                        action, grp.Name, grp.UUID, ObjectAccessName(grp.OwnerID), grp.OwnerID,
+                        ObjectAccessName(grp.RootPart.CreatorID), grp.RootPart.CreatorID,
+                        RegionInfo.RegionName, grp.AbsolutePosition, detail is null ? string.Empty : "; " + detail);
+            }
+            catch (Exception e)
+            {
+                m_log.Debug("[OBJECT ACCESS]: could not log " + action + ": " + e.Message);
+            }
+        }
+
+        private string ObjectAccessName(UUID id)
+        {
+            try
+            {
+                string name = UserManagementModule?.GetUserName(id);
+                return string.IsNullOrEmpty(name) ? id.ToString() : name;
+            }
+            catch
+            {
+                return id.ToString();
+            }
+        }
+
         void ObjectOwner(IClientAPI remoteClient, UUID ownerID, UUID groupID, List<uint> localIDs)
         {
             
@@ -3200,6 +3252,7 @@ namespace OpenSim.Region.Framework.Scenes
             {
                 if (ownerID.IsNotZero())
                 {
+                    LogObjectAccess(remoteClient.AgentId, sog, "set a new owner on", "new owner " + ObjectAccessName(ownerID) + " " + ownerID);
                     sog.SetOwnerId(ownerID);
                     sog.SetGroup(groupID, remoteClient);
 

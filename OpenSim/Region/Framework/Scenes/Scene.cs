@@ -5519,6 +5519,9 @@ Label_GroupsDone:
                 if (localId != 0)
                 {
                     SceneObjectGroup chObjectGroup = GetGroupByPrim(localId);
+                    if (chObjectGroup is not null && agentID.NotEqual(chObjectGroup.OwnerID) && Permissions.IsGod(agentID))
+                        LogObjectAccess(agentID, chObjectGroup, "changed the permissions of",
+                                "field " + field + (set != 0 ? " set " : " cleared ") + "0x" + mask.ToString("X"));
                     chObjectGroup?.UpdatePermissions(agentID, field, localId, mask, set);
                 }
             }
