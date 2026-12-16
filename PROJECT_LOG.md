@@ -30611,3 +30611,6 @@ empty-password check (owner OK needed).
   reference clone by name. Halcyon (2902 new commits to 12-07) and Phlox (2, 12-01) are active again; SLua has
   143. Sizing passes for Halcyon and SLua are next.
 - Full suite: 7092 passed, 2 skipped, 1 failed (RegionIdleTests timing test; alone with the token tests, 48/48).
+- **Deployed 2026-12-16 18:01** (35b747705f, full build tree, 16 targets, 0 problems). Robust restarted
+  2026-12-17 03:40; clean start, no warnings or errors; Firestorm sign-in from the viewer confirmed right after
+  login (`signed in from the viewer`). Regions needed no restart (search stand-down was already live).
