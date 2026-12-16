@@ -70,6 +70,16 @@ namespace OpenSim.Region.CoreModules.Framework.Search
             string umanmod = config.Configs["Modules"].GetString("SearchModule", Name);
             if (umanmod == Name)
             {
+                // ConfluenceSearchModule answers People and Groups queries itself; if both
+                // run, the viewer gets every person and group twice.
+                IConfig searchConfig = config.Configs["Search"];
+                if (searchConfig != null && searchConfig.GetString("Module", string.Empty) == "ConfluenceSearchModule")
+                {
+                    m_log.DebugFormat("[BASIC SEARCH MODULE]: {0} disabled, ConfluenceSearchModule handles people and groups", Name);
+                    return;
+                }
+
+
                 m_Enabled = true;
                 m_log.DebugFormat("[BASIC SEARCH MODULE]: {0} is enabled", Name);
             }

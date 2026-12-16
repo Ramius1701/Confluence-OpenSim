@@ -81,6 +81,11 @@ alongside the existing support-ticket system.
 - Grid-wide search (People/Places/Events/Classifieds/Groups, plus a
   dedicated Land for Sale page with size buckets, per-region maturity
   filtering, and trending/autocomplete).
+- Signed in automatically inside the viewer, as in Second Life: the
+  viewer's search Web tab and profile pages open the portal already
+  signed in as the avatar that is logged in, for as long as that login
+  lasts (login sends a sign-in URL and token; needs https and
+  `[LoginService]` OpenIDServerURL plus ProfileServerURL).
 - An interactive Leaflet world map — region search, live "Show Users"
   online-resident markers, popups with owner name/size/Hypergrid
   status, drawing only regions actually online right now, with an

@@ -72,6 +72,11 @@ namespace OpenSim.Server.Handlers.WebInterface
             // every existing PrincipalID-scoped page stays correct as long
             // as login/switching keep it pointed at the right avatar.
             public UUID WebAccountID;
+
+            // Set for a session started by the viewer (ViewerWebToken): the in-world login it
+            // belongs to. Such a session lasts exactly as long as that login and is never saved
+            // to the web session store, so it ends with the logout or a Robust restart.
+            public UUID ViewerSessionID;
         }
 
         private readonly ConcurrentDictionary<string, WebSession> m_sessions = new ConcurrentDictionary<string, WebSession>();
@@ -121,6 +126,7 @@ namespace OpenSim.Server.Handlers.WebInterface
         private MailboxAddress m_smtpFrom;
 
         private IUserAccountService m_UserAccountService;
+        private IPresenceService m_PresenceService;
         private IAuthenticationService m_AuthenticationService;
         private ICurrencyService m_CurrencyService;
         private IGridService m_GridService;
@@ -274,6 +280,8 @@ namespace OpenSim.Server.Handlers.WebInterface
             m_CurrencyService = LoadReusedPlugin<ICurrencyService>(config, "CurrencyService", args);
             m_GridService = LoadReusedPlugin<IGridService>(config, "GridService", args);
             m_GridUserService = LoadReusedPlugin<IGridUserService>(config, "GridUserService", args);
+            // Only to check that a viewer's sign-in token (ViewerWebToken) belongs to a live login.
+            m_PresenceService = LoadReusedPlugin<IPresenceService>(config, "PresenceService", args);
             m_RegionHGService = LoadReusedPlugin<IRegionHGService>(config, "RegionHGService", args);
             m_EstateDataService = LoadReusedPlugin<IEstateDataService>(config, "EstateService", args);
             m_AbuseReportsService = LoadReusedPlugin<IAbuseReportsService>(config, "AbuseReportsService", args);
@@ -503,7 +511,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             // route and its sub-paths (e.g. /admin and /admin/users) resolve.
             string[] topLevelRoutes =
             {
-                "/dashboard", "/login", "/register", "/viewers", "/destinations", "/worldmap", "/region", "/gridstatus", "/economy", "/features",
+                "/dashboard", "/login", "/viewer-signin", "/register", "/viewers", "/destinations", "/worldmap", "/region", "/gridstatus", "/economy", "/features",
                 "/support", "/search", "/landsearch", "/admin", "/profile", "/friends",
                 "/change-password", "/change-email", "/transactions", "/myclassifieds",
                 "/myevents", "/forgot-password", "/reset-password", "/logout",
@@ -736,6 +744,9 @@ namespace OpenSim.Server.Handlers.WebInterface
 
             try
             {
+                if (HandleViewerSignIn(request, response))
+                    return;
+
                 switch (path)
                 {
                     case "/":
@@ -746,6 +757,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                         break;
                     case BasePath + "/dashboard":
                         HandleDashboard(request, response);
+                        break;
+                    case BasePath + "/viewer-signin":
+                        HandleViewerSignInPost(request, response);
                         break;
                     case BasePath + "/login":
                         HandleLogin(request, response);
@@ -1350,6 +1364,14 @@ namespace OpenSim.Server.Handlers.WebInterface
 
             if (m_sessions.TryGetValue(token, out WebSession session))
             {
+                if (session.ViewerSessionID != UUID.Zero)
+                {
+                    if (ViewerLoginIsLive(session.PrincipalID, session.ViewerSessionID))
+                        return session;
+                    m_sessions.TryRemove(token, out _);
+                    return null;
+                }
+
                 if (session.Expires > DateTime.UtcNow)
                     return session;
 
@@ -18482,6 +18504,136 @@ namespace OpenSim.Server.Handlers.WebInterface
         // to whichever avatar just logged in, auto-creating one the first
         // time an avatar with a real email logs in. Never blocks a login,
         // never changes what TryLogin returns on failure.
+        // Signing in from the viewer, the way Second Life does it: login sends openid_url (this
+        // site's /viewer-signin) and openid_token (ViewerWebToken). Right after login the viewer
+        // POSTs the token there and stores the cookie it gets back in its own browser, so every
+        // page of this site opened inside the viewer (search Web tab, profiles) is signed in.
+        // Nothing goes into a web address.
+        private void HandleViewerSignInPost(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            response.ContentType = "text/plain";
+            if (request.HttpMethod != "POST")
+            {
+                response.StatusCode = (int)HttpStatusCode.MethodNotAllowed;
+                return;
+            }
+
+            string token;
+            using (StreamReader reader = new StreamReader(request.InputStream, Encoding.UTF8))
+                token = reader.ReadToEnd().Trim();
+
+            string cookie = SignInFromViewer(request, token);
+            if (cookie == null)
+            {
+                response.StatusCode = (int)HttpStatusCode.Forbidden;
+                return;
+            }
+
+            // Viewers only hand this cookie to their web browsers when login also sent a web
+            // profile URL ([LoginService] ProfileServerURL), as Second Life always does.
+            SetSessionCookie(response, cookie);
+            response.StatusCode = (int)HttpStatusCode.OK;
+        }
+
+        // Also accepted on any page as "vt=<token>" (search_token in the search URL as
+        // [AUTH_TOKEN], which Firestorm's own search and some other viewers fill in). The browser
+        // is then sent on to the same address without the token. Returns true when it answered.
+        private bool HandleViewerSignIn(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            if (request.HttpMethod != "GET")
+                return false;
+
+            // RawUrl is only the path here (Uri.AbsolutePath); the query is on Url.
+            string query = request.Url?.Query ?? string.Empty;
+            if (query.Length < 2)
+                return false;
+
+            string token = null;
+            List<string> kept = new List<string>();
+            foreach (string part in query.Substring(1).Split('&'))
+            {
+                if (part.StartsWith("vt=", StringComparison.Ordinal))
+                    token = Uri.UnescapeDataString(part.Substring(3));
+                else if (part.Length > 0)
+                    kept.Add(part);
+            }
+            if (token == null)
+                return false;
+
+            string next = (request.RawUrl ?? "/") + (kept.Count > 0 ? "?" + string.Join("&", kept) : string.Empty);
+            if (!next.StartsWith("/", StringComparison.Ordinal) || next.StartsWith("//", StringComparison.Ordinal))
+                next = "/";
+
+            WebSession current = GetSession(request);
+            if (current == null || !ViewerWebToken.TryRead(token, out UUID agentId, out _) || current.PrincipalID != agentId)
+            {
+                string cookie = SignInFromViewer(request, token);
+                if (cookie != null)
+                    SetSessionCookie(response, cookie);
+            }
+
+            response.Redirect(next, HttpStatusCode.Redirect);
+            return true;
+        }
+
+        // Checks a ViewerWebToken and starts a website session bound to that in-world login.
+        // Returns the session cookie value, or null. Every outcome is logged (never the token).
+        private string SignInFromViewer(IOSHttpRequest request, string token)
+        {
+            string refused = null;
+            string cookie = null;
+            if (string.IsNullOrEmpty(token))
+                refused = "no token";
+            else if (!ViewerWebToken.TryRead(token, out UUID agentId, out UUID sessionId))
+                refused = "token not valid (issued before the last Robust restart, or changed)";
+            else if (m_PresenceService == null || m_UserAccountService == null)
+                refused = "presence or account service not loaded";
+            else if (!ViewerLoginIsLive(agentId, sessionId))
+                refused = "no live login for that session (logged out?) for " + agentId;
+            else
+            {
+                UserAccount account = m_UserAccountService.GetUserAccount(UUID.Zero, agentId);
+                if (account == null || account.UserLevel < 0)
+                    refused = "account missing or suspended: " + agentId;
+                else
+                {
+                    UUID webAccountId = AutoProvisionWebAccount(request, account);
+                    cookie = UUID.Random().ToString();
+                    m_sessions[cookie] = new WebSession
+                    {
+                        PrincipalID = account.PrincipalID,
+                        Name = account.FirstName + " " + account.LastName,
+                        IsAdmin = account.UserLevel >= 200,
+                        Expires = DateTime.MaxValue,
+                        WebAccountID = webAccountId,
+                        ViewerSessionID = sessionId
+                    };
+                    m_log.InfoFormat("[WEB INTERFACE]: {0} {1} signed in from the viewer", account.FirstName, account.LastName);
+                }
+            }
+
+            if (refused != null)
+                m_log.InfoFormat("[WEB INTERFACE]: viewer sign-in refused from {0}: {1}", GetClientIP(request), refused);
+            return cookie;
+        }
+
+        // A viewer sign-in lasts exactly as long as that in-world login.
+        private bool ViewerLoginIsLive(UUID agentId, UUID sessionId)
+        {
+            if (m_PresenceService == null)
+                return false;
+            try
+            {
+                PresenceInfo presence = m_PresenceService.GetAgent(sessionId);
+                return presence != null && presence.UserID == agentId.ToString();
+            }
+            catch (Exception e)
+            {
+                m_log.Warn("[WEB INTERFACE]: viewer sign-in presence check failed: " + e.Message);
+                return false;
+            }
+        }
+
         private UUID AutoProvisionWebAccount(IOSHttpRequest request, UserAccount account)
         {
             if (m_WebAccountService == null)

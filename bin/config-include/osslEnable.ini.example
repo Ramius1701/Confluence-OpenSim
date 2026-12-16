@@ -78,5 +78,16 @@
 ; *************************************************
 ; add lines with our region local changes, below this to replace the default on osslDefaultEnable.ini or code.
 
+  ; Partnership functions (Confluence): let a script propose, answer, end or
+  ; cancel a partnership, and read an avatar's partner, the way Second Life's
+  ; profile partner works. They also need the region-side [PartnerService]
+  ; SharedSecret (OpenSim.ini.example) to match Robust's. Default is
+  ; estate managers and owners only; true opens them to every script.
+  ; Allow_osGetPartnerId =               true
+  ; Allow_osProposePartnership =         true
+  ; Allow_osRespondToPartnershipProposal = true
+  ; Allow_osEndPartnership =             true
+  ; Allow_osCancelPartnershipProposal =  true
+
 
  

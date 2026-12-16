@@ -306,6 +306,13 @@
     ;; entries can be unsecure url (host:port) if using ssl, direct login url if different, old grid url, etc
     ; GatekeeperURIAlias = "login.osgrid.org"
 
+    ;# {HomeURIAlias} {Hypergrid} {other addresses this grid's home URI has been known by} {}
+    ;; comma separated list, like GatekeeperURIAlias above but for HomeURI:
+    ;; lets this grid recognise its own residents when they arrive with an old
+    ;; or alternative address (for example a previous domain, or host:port
+    ;; without http://). Regions read the same setting from GridCommon.ini.
+    ; HomeURIAlias = "myoldname.example.org:8002,http://myoldname.example.org:8002"
+
 [AccessControl]
     ;# {AllowedClients} {} {Bar (|) separated list of allowed clients} {}
     ;; Bar (|) separated list of viewers which may gain access to the regions.
@@ -737,6 +744,25 @@
 
     ; Url to search service
     ; SearchURL = "${Const|BaseURL}:${Const|PublicPort}/";
+    ; For the WebInterface's own search page:
+    ; SearchURL = "https://your.grid.example/search?q=[QUERY]";
+
+    ; Signs residents in to the WebInterface inside the viewer's own browser (search Web tab,
+    ; profiles), the way Second Life does it: login sends this URL and a token, the viewer POSTs
+    ; the token here and keeps the website cookie it gets back. The website session lasts as long
+    ; as the in-world login. Needs the login service and the WebInterface in the same Robust process.
+    ; Both this and SearchURL must be https (for example a web server with a certificate in front
+    ; of the public port): viewers store this cookie as Secure, so a browser never sends it over
+    ; plain http and the pages would stay signed out. Regions pick up a changed SearchURL when
+    ; they restart. Viewers only hand this cookie to their browsers when login also sends a web
+    ; profile URL (Second Life always does), so set ProfileServerURL below as well, also https.
+    ; OpenIDServerURL = "https://your.grid.example/viewer-signin"
+
+    ; Web profile page - also feeds Firestorm's own OpenSim-aware "web profile"
+    ; link (it reads the login response's web_profile_url, which is populated
+    ; from this same value, and appends "?name=[AGENT_NAME]" itself if not
+    ; already present). Required for OpenIDServerURL's viewer sign-in, see above.
+    ; ProfileServerURL = "https://your.grid.example/profile"
 
     ; For V3 destination guide
     ; DestinationGuide = "${Const|BaseURL}/guide"
@@ -871,6 +897,12 @@
 
     ; password help: optional: page providing password assistance for users of your grid
     ;password = ${Const|BaseURL}/password
+
+    ; search: optional: web search page viewers can open for this grid
+    ;search = ${Const|BaseURL}/search
+
+    ; message: optional: web page for residents' messages
+    ;message = ${Const|BaseURL}/messages
 
     ; HG address of the gatekeeper, if you have one
     ; this is the entry point for all the regions of the world
@@ -1314,6 +1346,28 @@
     MaxBalance = 20000
     DefaultBalance = 1000
 
+;; Stipends: the currency server above pays every resident a regular grant
+;; of the grid currency, like Second Life's weekly stipend. Off by default.
+;; CurrencyRate must match the regions' [Economy] CurrencyRate.
+[Economy]
+    ; CurrencyRate = 250
+    ; PayStipends = false
+    ;; Amount paid each time; nothing is paid while this is 0.
+    ; StipendAmount = 0
+    ;; d = days, w = weeks, m = months (30 days), y = years; paid every
+    ;; StipendInterval periods.
+    ; StipendPeriod = w
+    ; StipendInterval = 1
+    ;; For weekly stipends, the day to pay on (su mo tu we th fr sa), and the
+    ;; time of day (server local time).
+    ; StipendPayDay = mo
+    ; StipendPayTime = 09:00
+    ;; Only pay residents who logged in within the last StipendLoginWindowDays.
+    ; StipendsLoginRequired = false
+    ; StipendLoginWindowDays = 7
+    ;; How often to check whether a payment is due (minimum 60).
+    ; StipendCheckIntervalSeconds = 300
+
 ;; Native DirectDelivery marketplace (viewer-integrated - see FEATURES.md).
 ;; Listing metadata/stock only; actual inventory snapshot/delivery is
 ;; DirectDeliveryModule's job region-side (OpenSim.ini's own
@@ -1373,3 +1427,65 @@
     ;; Uses the [DatabaseService] storage above (MySQL, PostgreSQL or SQLite, where this feature has a backend). Uncomment the lines below only to keep it in a separate database.
     ;StorageProvider = "OpenSim.Data.MySQL.dll:MySqlGridSettingsData"
     ;ConnectionString = "Data Source=localhost;Database=robust;User ID=robust;Password=*****;Old Guids=true;CharSet=utf8mb4;"
+
+;; The web portal's other services. Each loads only if its section has a
+;; LocalServiceModule; leave a section out and that part of the portal is
+;; simply switched off. The region-side halves of Events, Auction, Search and
+;; GroupsSearch are configured in OpenSim.ini.example.
+
+;; Grid news posts on the home page and /news, written from /admin/news.
+[NewsService]
+    LocalServiceModule = "OpenSim.Services.NewsService.dll:NewsService"
+    ;; Uses the [DatabaseService] storage above (MySQL, PostgreSQL or SQLite, where this feature has a backend). Uncomment the lines below only to keep it in a separate database.
+    ;StorageProvider = "OpenSim.Data.MySQL.dll:MySqlNewsData"
+    ;ConnectionString = "Data Source=localhost;Database=robust;User ID=robust;Password=*****;Old Guids=true;CharSet=utf8mb4;"
+
+;; Website messages between residents (/messages), also the grid info
+;; "message" page viewers link to.
+[MessagingService]
+    LocalServiceModule = "OpenSim.Services.MessagingService.dll:MessagingService"
+    ;; Uses the [DatabaseService] storage above (MySQL, PostgreSQL or SQLite, where this feature has a backend). Uncomment the lines below only to keep it in a separate database.
+    ;StorageProvider = "OpenSim.Data.MySQL.dll:MySqlMessagingData"
+    ;ConnectionString = "Data Source=localhost;Database=robust;User ID=robust;Password=*****;Old Guids=true;CharSet=utf8mb4;"
+
+;; Events listed on the website and in the viewer's Search > Events.
+[EventsService]
+    LocalServiceModule = "OpenSim.Services.EventsService.dll:EventsService"
+    ;; Uses the [DatabaseService] storage above (MySQL, PostgreSQL or SQLite, where this feature has a backend). Uncomment the lines below only to keep it in a separate database.
+    ;StorageProvider = "OpenSim.Data.MySQL.dll:MySqlEventsData"
+    ;ConnectionString = "Data Source=localhost;Database=robust;User ID=robust;Password=*****;Old Guids=true;CharSet=utf8mb4;"
+
+;; Land auctions shown on the website.
+[AuctionService]
+    LocalServiceModule = "OpenSim.Services.AuctionService.dll:AuctionService"
+    ;; Uses the [DatabaseService] storage above (MySQL, PostgreSQL or SQLite, where this feature has a backend). Uncomment the lines below only to keep it in a separate database.
+    ;StorageProvider = "OpenSim.Data.MySQL.dll:MySqlAuctionData"
+    ;ConnectionString = "Data Source=localhost;Database=robust;User ID=robust;Password=*****;Old Guids=true;CharSet=utf8mb4;"
+
+;; Places, classifieds and land for sale on the website's /search page
+;; (the same data the viewer's Search shows).
+[SearchService]
+    LocalServiceModule = "OpenSim.Services.SearchService.dll:SearchService"
+    ;; Uses the [DatabaseService] storage above (MySQL, PostgreSQL or SQLite, where this feature has a backend). Uncomment the lines below only to keep it in a separate database.
+    ;StorageProvider = "OpenSim.Data.MySQL.dll:MySqlSearchData"
+    ;ConnectionString = "Data Source=localhost;Database=robust;User ID=robust;Password=*****;Old Guids=true;CharSet=utf8mb4;"
+
+;; Groups on the website's /search page. Reads the groups service directly,
+;; so it uses the [Groups] settings, not a database of its own.
+[GroupsSearchService]
+    LocalServiceModule = "OpenSim.Addons.Groups.dll:GroupsService"
+
+;; Email sent by the web portal: password resets, new-avatar email checks and
+;; support ticket replies. Without it those features stay quiet instead of
+;; failing. Region-side script email has its own [SMTP] in OpenSim.ini.
+[SMTP]
+    ; enabled = false
+    ; SMTP_SERVER_HOSTNAME = "smtp.your.mail.provider"
+    ;; 587 with TLS (STARTTLS) is the usual choice.
+    ; SMTP_SERVER_PORT = 587
+    ; SMTP_SERVER_TLS = true
+    ; SMTP_SERVER_LOGIN = "grid@your.grid.example"
+    ; SMTP_SERVER_PASSWORD = "*****"
+    ;; The From address residents see. Required: email stays off without a
+    ;; valid From address and hostname.
+    ; SMTP_SERVER_FROM = "grid@your.grid.example"

@@ -551,7 +551,12 @@ namespace OpenSim.Services.LLLoginService
                 m_log.DebugFormat("[LOGIN RESPONSE] returning sizeX={0}, sizeY={1}", RegionSizeX, RegionSizeY);
 
                 if (searchURL != String.Empty)
+                {
                     responseData["search"] = searchURL;
+                    // Viewers put this into the search URL ([AUTH_TOKEN]); the website uses it to
+                    // sign the resident in inside the viewer's own browser. See ViewerWebToken.
+                    responseData["search_token"] = ViewerWebToken.Issue(AgentID, SessionID);
+                }
 
                 if (mapTileURL != String.Empty)
                     responseData["map-server-url"] = mapTileURL;
@@ -576,7 +581,10 @@ namespace OpenSim.Services.LLLoginService
                 if (openIDURL != String.Empty)
                 {
                     responseData["openid_url"] = openIDURL;
-                    responseData["openid_token"] = AgentID.ToString() + ":" + Util.Md5Hash(SecureSessionID.ToString());
+                    // The viewer POSTs this to openid_url right after login and stores the cookie it gets
+                    // back in its own browser (as Second Life does), so in-viewer web pages are signed in.
+                    // ViewerWebToken instead of the old agent:md5(secure session), which nothing checked.
+                    responseData["openid_token"] = ViewerWebToken.Issue(AgentID, SessionID);
                 }
 
                 if (m_buddyList != null)
@@ -700,11 +708,14 @@ namespace OpenSim.Services.LLLoginService
                 if (openIDURL != String.Empty)
                 {
                     map["openid_url"] = OSD.FromString(openIDURL);
-                    map["openid_token"] = OSD.FromString(AgentID.ToString() + ":" + Util.Md5Hash(SecureSessionID.ToString()));
+                    map["openid_token"] = OSD.FromString(ViewerWebToken.Issue(AgentID, SessionID));
                 }
 
                 if (searchURL != String.Empty)
+                {
                     map["search"] = OSD.FromString(searchURL);
+                    map["search_token"] = OSD.FromString(ViewerWebToken.Issue(AgentID, SessionID));
+                }
 
                 if (ClassifiedFee != String.Empty)
                     map["classified_fee"] = OSD.FromString(ClassifiedFee);

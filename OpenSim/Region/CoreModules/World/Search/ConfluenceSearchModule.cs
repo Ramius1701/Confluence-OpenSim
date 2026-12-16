@@ -412,6 +412,21 @@ namespace OpenSim.Region.CoreModules.World.Search
                 };
             }
 
+            // Same paging as Groups: a viewer page is 100 results.
+            if (queryStart > 0 && queryStart < data.Length)
+            {
+                int len = Math.Min(data.Length - queryStart, 101);
+                DirPeopleReplyData[] page = new DirPeopleReplyData[len];
+                Array.Copy(data, queryStart, page, 0, len);
+                data = page;
+            }
+            else if (data.Length > 101)
+            {
+                DirPeopleReplyData[] page = new DirPeopleReplyData[101];
+                Array.Copy(data, 0, page, 0, 101);
+                data = page;
+            }
+
             remoteClient.SendDirPeopleReply(queryID, data);
         }
 

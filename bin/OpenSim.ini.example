@@ -1678,6 +1678,36 @@
     ;; Money Unit fee to create groups.  Default is 0.
     ; PriceGroupCreate = 0
 
+    ;; Mesh upload cost, applied on top of PriceUpload. Model cost scales the
+    ;; mesh part of the fee (0 = meshes only pay the texture part), texture
+    ;; cost scales the fee for textures uploaded with the model, and min cost
+    ;; is the lowest fraction of the basic fee any model pays.
+    ; MeshModelUploadCostFactor = 0.0
+    ; MeshModelUploadTextureCostFactor = 1.0
+    ; MeshModelMinCostFactor = 0.0
+
+[AutoBackupModule]
+    ;; Saves an OAR of each region on a timer. Settings marked (per region)
+    ;; can also be set in a region's own Regions.ini section, which wins.
+    ; AutoBackupModuleEnabled = false
+    ;; (per region) Back up this region.
+    ; AutoBackup = false
+    ;; Minutes between backups (720 = every 12 hours).
+    ; AutoBackupInterval = 720
+    ;; Folder for the OAR files, absolute or relative to bin.
+    ; AutoBackupDir = "."
+    ;; (per region) Time: add a timestamp to each file; Sequential: number
+    ;; them; Overwrite: keep one file per region.
+    ; AutoBackupNaming = Time
+    ;; (per region) Leave assets out of the OAR, for grids that back up the
+    ;; asset database separately. Much lighter on the simulator.
+    ; AutoBackupSkipAssets = false
+    ;; Delete backups older than this many days; 0 keeps them all. Cleaning
+    ;; starts from the second backup run after a restart.
+    ; AutoBackupKeepFilesForDays = 0
+    ;; (per region) Program to run after each backup, given the OAR's path.
+    ; AutoBackupScript = ""
+
 [YEngine]
     ;; implements non preemptive microthreading, so fixing problems like llSleep or long events handlers
     ;; but those will suffer from timeslicing, so will be slower.

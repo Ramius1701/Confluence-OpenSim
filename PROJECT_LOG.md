@@ -30575,3 +30575,39 @@ empty-password check (owner OK needed).
   All 15 regions relaunched one at a time 04:07-04:19 and started cleanly; the only errors were the known missing
   assets and one presence-service refusal on Region A at 04:04 while Robust was restarting. No `[OBJECT ACCESS]`
   lines yet after startup.
+
+## People search twice, viewer web sign-in, example inis, donor clones (2026-12-16)
+- **People and Groups appeared twice in viewer search.** Both BasicSearchModule (`[Modules] SearchModule`) and
+  ConfluenceSearchModule (`[Search] Module`) answered DirFindQuery. BasicSearchModule now stands down when
+  `[Search] Module = ConfluenceSearchModule`; ConfluenceSearchModule's people search pages results (100 per
+  page) like its group search. Deployed 12-16 with the owner's rolling restart; all 15 regions log the stand-down.
+- **The viewer's own browser is signed in to the web portal, the way Second Life does it.** Login sends
+  `openid_url` (`[LoginService] OpenIDServerURL`) and `openid_token`, now a signed token (ViewerWebToken: agent,
+  session, HMAC-SHA256 with a per-process key, so a Robust restart ends every viewer web session). The viewer
+  POSTs it to `/viewer-signin` and keeps the portal cookie it gets back; that website session lasts as long as the
+  in-world login (checked against presence). Login also sends `search_token` for `[AUTH_TOKEN]` search URLs,
+  accepted by any portal page as `?vt=`. Refusals are logged with a reason.
+  - Finding it took four rounds on live: RawUrl carries no query string (read `Url.Query`); Firestorm's default
+    search window never fills `[AUTH_TOKEN]`; viewers store the cookie as Secure, so the sign-in URL and pages
+    must be https; and, the real blocker, both Firestorm and the Linden viewer only hand the cookie to their
+    browsers when login also sends a web profile URL (`getOpenIDCookieCoro`, `if (url.length())`). Fixed by
+    setting `[LoginService] ProfileServerURL` (sent as `web_profile_url`). A 3-second answer delay tried on the
+    way did nothing and was removed, as was the debug request logging.
+  - Live `Robust.HG.ini` (owner OK, backups in the backup folder): SearchURL and OpenIDServerURL https,
+    ProfileServerURL added. Confirmed with Firestorm: every Web-tab request after login carries the viewer session.
+  - The brief "connection not secure" page when opening Search is Firestorm's preloaded default search page
+    (plain http) before the region's search URL arrives; nothing the server sends changes that. Handed to
+    Confluence-Viewer (HANDOFFS 12-16), with a possible Firestorm PR.
+  - Tests: ViewerWebTokenTests (token round trip, tampering, junk, BasicSearch stand-down), 10.
+- **Example inis now follow the live ones** (owner rule, 12-16). The sign-in settings, and 8 gaps found by
+  comparing every live ini with its example: the portal's News, Messaging, Events, Auction, Search and
+  GroupsSearch services and `[SMTP]` (both Robust examples), `[Economy]` stipends and `HomeURIAlias`
+  (Robust.HG), grid info `search`/`message`, the partnership OSSL functions (osslEnable), `[AutoBackupModule]` and
+  the mesh upload cost factors (OpenSim.ini.example). Live settings no code reads, kept for review: DisplayNameSecret,
+  DATA_SRV_CP, AutoBackupBusyCheck, AutoBackupDilationThreshold, Robust `[Search] SearchURL`, and 26 weather keys
+  in three regions.
+- **Donor and reference clones** were fetched but never fast-forwarded, so code read from them was stale (the
+  Linden viewer by 653 commits). All twelve that were behind are now current; the donor check covers every
+  reference clone by name. Halcyon (2902 new commits to 12-07) and Phlox (2, 12-01) are active again; SLua has
+  143. Sizing passes for Halcyon and SLua are next.
+- Full suite: 7092 passed, 2 skipped, 1 failed (RegionIdleTests timing test; alone with the token tests, 48/48).
