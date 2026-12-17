@@ -10216,11 +10216,17 @@ namespace OpenSim.Region.ClientStack.LindenUDP
                 {
                     if (!((Scene)m_scene).Permissions.CanEditScript(itemID, taskID, m_agentId))
                         return;
+                    // The viewer asks for a script's text when someone opens it; in another person's object that
+                    // hands them the source, so it goes in the object-access log (the owner's own opens are not logged).
+                    ((Scene)m_scene).LogObjectAccess(m_agentId, part.ParentGroup, "opened the script \"" + tii.Name + "\" in",
+                        "script creator " + ((Scene)m_scene).ObjectAccessName(tii.CreatorID) + " " + tii.CreatorID);
                 }
                 else if (tii.Type == (int)AssetType.Notecard)
                 {
                     if (!((Scene)m_scene).Permissions.CanEditNotecard(itemID, taskID, m_agentId))
                         return;
+                    ((Scene)m_scene).LogObjectAccess(m_agentId, part.ParentGroup, "opened the notecard \"" + tii.Name + "\" in",
+                        "notecard creator " + ((Scene)m_scene).ObjectAccessName(tii.CreatorID) + " " + tii.CreatorID);
                 }
                 else
                 {

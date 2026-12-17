@@ -1,4 +1,4 @@
-// [Confluence] [OBJECT ACCESS] log: one line whenever someone takes, copies, deletes, returns, duplicates or
+// [Confluence] [OBJECT ACCESS] log: one line whenever someone takes, copies, deletes, returns, duplicates, buys or
 // re-owns an object they do not own, so a grid owner can see how admin rights are used. Owners' own actions
 // are not logged. Lines are caught by a log4net memory appender, as BlockedOwnerLogRateTests.
 
@@ -11,6 +11,7 @@ using Xunit;
 
 using OpenSim.Framework;
 using OpenSim.Region.CoreModules.Framework.InventoryAccess;
+using OpenSim.Region.CoreModules.World.Objects.BuySell;
 using OpenSim.Region.Framework.Scenes;
 using OpenSim.Tests.Common;
 
@@ -27,6 +28,7 @@ public class ObjectAccessLogTests : IDisposable
     private readonly Hierarchy m_hierarchy = (Hierarchy)log4net.LogManager.GetRepository(typeof(Scene).Assembly);
     private readonly Level m_previousLevel;
     private readonly TestScene m_scene;
+    private readonly BuySellModule m_buySell = new BuySellModule();
 
     public ObjectAccessLogTests()
     {
@@ -38,7 +40,7 @@ public class ObjectAccessLogTests : IDisposable
         IConfigSource config = new IniConfigSource();
         config.AddConfig("Modules").Set("InventoryAccessModule", "BasicInventoryAccessModule");
         m_scene = new SceneHelpers().SetupScene("Object access region", UUID.Random(), 1000, 1000, 256, 256, config);
-        SceneHelpers.SetupSceneModules(m_scene, config, new BasicInventoryAccessModule());
+        SceneHelpers.SetupSceneModules(m_scene, config, new BasicInventoryAccessModule(), m_buySell);
         UserAccountHelpers.CreateUserWithInventory(m_scene, OwnerId);
         UserAccountHelpers.CreateUserWithInventory(m_scene, OtherId);
         m_scene.SceneObjectGroupDeleter.Enabled = false;
@@ -106,5 +108,28 @@ public class ObjectAccessLogTests : IDisposable
         Assert.Contains(OtherId.ToString(), line);
         Assert.Contains(" duplicated (the copy is theirs) \"" + sog.Name + "\" " + sog.UUID, line);
         Assert.Contains("owned by", line);
+    }
+
+    [Theory]
+    [InlineData(SaleType.Original, "bought")]
+    [InlineData(SaleType.Copy, "bought a copy of")]
+    [InlineData(SaleType.Contents, "bought the contents of")]
+    public void BuyingSomeoneElsesObjectIsLogged(SaleType sale, string verb)
+    {
+        SceneObjectGroup sog = Rez("For sale", 0x530 + (int)sale * 0x10);
+        if (sale == SaleType.Contents)
+            TaskInventoryHelpers.AddNotecard(m_scene.AssetService, sog.RootPart, "card", UUID.Random(), UUID.Random(), "hello");
+        sog.RootPart.ObjectSaleType = (byte)sale;
+        sog.RootPart.SalePrice = 25;
+        IClientAPI buyer = SceneHelpers.AddScenePresence(m_scene, OtherId).ControllingClient;
+
+        Assert.True(m_buySell.BuyObject(buyer, UUID.Zero, sog.LocalId, (byte)sale, 25));
+
+        string line = Assert.Single(Lines());
+        Assert.Contains(OtherId.ToString(), line);
+        Assert.Contains(" " + verb + " \"" + sog.Name + "\" " + sog.UUID, line);
+        Assert.Contains("owned by", line);
+        Assert.Contains(OwnerId.ToString(), line);
+        Assert.Contains("price 25", line);
     }
 }

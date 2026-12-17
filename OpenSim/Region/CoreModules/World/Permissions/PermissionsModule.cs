@@ -1284,6 +1284,11 @@ namespace OpenSim.Region.CoreModules.World.Permissions
             if(sog.OwnerID.NotEqual(sp.UUID) && (perms & (uint)PermissionMask.Transfer) == 0)
                 return false;
 
+            // take_copy_restricted covers duplicating (shift-drag, Duplicate) as well as Take Copy: both leave the
+            // copier owning a copy of someone else's object, so the same people may do either (CanTakeCopyObject).
+            if (m_takeCopyRestricted && sog.OwnerID.NotEqual(sp.UUID) && !IsFriendWithPerms(sp.UUID, sog.OwnerID) && !sp.IsGod)
+                return false;
+
             //If they can rez, they can duplicate
             return CanRezObject(0, sp.UUID, sog.AbsolutePosition);
         }

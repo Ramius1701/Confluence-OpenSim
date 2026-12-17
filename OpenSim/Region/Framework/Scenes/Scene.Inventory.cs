@@ -3192,11 +3192,12 @@ namespace OpenSim.Region.Framework.Scenes
             EventManager.TriggerGetScriptRunning(controllingClient, objectID, itemID);
         }
 
-        // [OBJECT ACCESS]: one line each time someone takes, copies, deletes, returns, re-owns, changes the
-        // permissions of, or copies the contents out of an object they do not own, so grid owners can see
-        // how admin rights are used ("(god rights)" marks an actor with them). The owner's own actions and
-        // auto-return are not logged.
-        internal void LogObjectAccess(UUID actorID, SceneObjectGroup grp, string action, string detail = null)
+        // [OBJECT ACCESS]: one line each time someone takes, copies, duplicates, deletes, returns, re-owns, changes
+        // the permissions of, copies the contents out of, buys, or opens a script or notecard inside an object they
+        // do not own, so grid owners can see how admin rights are used ("(god rights)" marks an actor with them).
+        // The owner's own actions and auto-return are not logged. Public for the client stack (opening a script
+        // or notecard) and the buy module.
+        public void LogObjectAccess(UUID actorID, SceneObjectGroup grp, string action, string detail = null)
         {
             if (grp is null || actorID.IsZero() || actorID.Equals(grp.OwnerID))
                 return;
@@ -3214,7 +3215,7 @@ namespace OpenSim.Region.Framework.Scenes
             }
         }
 
-        private string ObjectAccessName(UUID id)
+        public string ObjectAccessName(UUID id)
         {
             try
             {

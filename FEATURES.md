@@ -108,8 +108,9 @@ alongside the existing support-ticket system.
 - Admin-rights audit lines in each region log: `[GOD MODE]` when someone
   switches god mode on or off (or is refused it, or arrives with it on),
   and `[OBJECT ACCESS]` whenever someone takes, copies, deletes, returns,
-  duplicates, re-owns, changes the permissions of, or copies the contents
-  out of an object they do not own, with the owner, creator, region and
+  duplicates, re-owns, changes the permissions of, copies the contents out
+  of, buys (with the price), or opens a script or notecard inside an object
+  they do not own, with the owner, creator, region and
   position, and "(god rights)" when the actor has admin rights. Grid gods
   (`allow_grid_gods`, user level 200+) have rights over every object
   whether or not god mode is switched on, so this is how their use shows.
@@ -444,7 +445,10 @@ subscription required:
 - A native mute-list service, answering the same viewer protocol real
   Second Life uses.
 - `take_copy_restricted` — optional, off by default — blocks bystanders
-  from taking a copy of someone else's rezzed full-permission object.
+  from taking a copy of someone else's rezzed full-permission object, by
+  Take Copy or by Duplicate (shift-drag; covered since 2026-12-18). The
+  owner, friends the owner lets modify their objects, and gods with god
+  mode switched on are not affected; a grid god with god mode off is.
 - `DenyNewAccounts` — optional per-estate protection against throwaway
   accounts, computed from account age against a configurable threshold.
 - **Trial Member** account tier — public self-registration starts every

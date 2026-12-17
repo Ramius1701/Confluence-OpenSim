@@ -30636,3 +30636,28 @@ empty-password check (owner OK needed).
   conformance1 and conformance2. OpenSim master has the same 6-decimal cast (`TypeCast.VectorToString`), so this is an
   upstream PR candidate. Phlox already gave 5.
 - Full suite: 7191 passed, 2 skipped, 1 failed (RegionIdleTests timing test; alone, 38/38). Linden tests 99/99.
+
+## take_copy_restricted covers Duplicate (2026-12-18)
+
+- `take_copy_restricted` (ported from opensim-lickx 2026-08-19, off by default) stopped a bystander's Take Copy of
+  someone else's full-permission object but not a Duplicate (shift-drag), which leaves the same copy in the same hands.
+  `CanDuplicateObject` now applies the same rule as `CanTakeCopyObject`: with the setting on, only the owner, a
+  friend the owner lets modify their objects, or a god may duplicate it. Off, nothing changes.
+  `TakeCopyRestrictedTests` (3 tests, real permissions and land modules) fails on the old code and passes now.
+- Who it exempts: the owner, a friend with modify rights, and anyone whose god mode is on (`sp.IsGod`). A grid god
+  with god mode off is not exempt, unlike most permission checks, which give a user level of 200 or more admin
+  rights whether or not god mode is on (`IsAdministrator`; `implicit_gods` is read but not used there).
+- The setting stays off on every live region for now (owner's decision). OpenSim master has no
+  `take_copy_restricted`, so there is nothing to send upstream.
+
+## [OBJECT ACCESS] logs buying, and opening a script or notecard (2026-12-18)
+
+- **Opening a script or notecard** inside an object someone else owns is now logged when the server hands its text to
+  the viewer (`LLClientView` sim-inventory transfer, after the existing CanEditScript/CanEditNotecard check), with
+  the script's or notecard's creator. Before, someone with modify rights or admin rights could read a script's
+  source and paste it into a script of their own with no trace. Not covered by a unit test (no harness drives
+  `LLClientView`); it is two calls to the same tested method. Check live by opening a script in another person's object.
+- **Buying** an object set for sale: "bought" (original, logged before the owner changes), "bought a copy of", "bought
+  the contents of", each with the price. `ObjectAccessLogTests` +3 (one per sale type).
+- `Scene.LogObjectAccess` and `ObjectAccessName` are public now, for the client stack and the buy module.
+- Full suite: 7197 passed, 2 skipped, 1 failed (RegionIdleTests timing test; alone, 38/38).

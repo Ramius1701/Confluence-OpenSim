@@ -136,6 +136,8 @@ namespace OpenSim.Region.CoreModules.World.Objects.BuySell
                         return false;
                     }
 
+                    // Logged before the sale, while the seller still owns it (the log skips an owner's own actions).
+                    m_scene.LogObjectAccess(remoteClient.AgentId, group, "bought", "price " + salePrice);
                     group.SetOwner(remoteClient.AgentId, remoteClient.ActiveGroupId);
 
                     if (m_scene.Permissions.PropagatePermissions())
@@ -236,6 +238,7 @@ namespace OpenSim.Region.CoreModules.World.Objects.BuySell
                     if (m_scene.AddInventoryItem(item))
                     {
                         remoteClient.SendInventoryItemCreateUpdate(item, 0);
+                        m_scene.LogObjectAccess(remoteClient.AgentId, group, "bought a copy of", "price " + salePrice);
                     }
                     else
                     {
@@ -270,7 +273,11 @@ namespace OpenSim.Region.CoreModules.World.Objects.BuySell
                     }
 
                     if (invList.Count > 0)
+                    {
+                        m_scene.LogObjectAccess(remoteClient.AgentId, group, "bought the contents of",
+                            "price " + salePrice + ", " + invList.Count + " item(s)");
                         m_scene.MoveTaskInventoryItems(remoteClient.AgentId, rootpart.Name, rootpart, invList);
+                    }
                     break;
 
                 default:
