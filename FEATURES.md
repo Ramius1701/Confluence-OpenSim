@@ -740,7 +740,10 @@ default without resetting anything: running scripts stay on YEngine with their s
 to Phlox. `[InWorldz.Phlox] ScriptEnginesPath` moves Phlox's state and bytecode cache out of the binary tree. Since 2026-10-21 `llSetEnvironment` (every sky, water and day rule, region or parcel) and
 `llSetAgentEnvironment` run the same rule parsers as YEngine (`EnvironmentRules`), where Phlox had day length and offset
 only and a stub. Built with the solution; its test suite runs 5,561 tests (2026-10-16), and its SLua
-conformance runner gives 60 pass / 0 divergent / 3 gaps. Port notes, the core hooks it needs and test details:
+conformance runner gives 60 pass / 0 divergent / 3 gaps. Linden Lab's own 49 LSL conformance scripts
+(secondlife/slua `tests/conformance`, MIT) run on both engines in `LindenLslConformanceTests`; where an engine still
+differs from Second Life, the test's `KnownDifferences` list names it and how many checks it misses (2026-12-17: 19
+scripts on Phlox, 9 on YEngine), and each fix lowers that list. Port notes, the core hooks it needs and test details:
 `OpenSim/Region/ScriptEngine/Phlox.ScriptEngine/CONFLUENCE.md`; setup: `doc/PhloxSetup.md`.
 
 ## World and Environment

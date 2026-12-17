@@ -831,13 +831,16 @@ namespace OpenSim.Region.ScriptEngine.Yengine
         {
             return x?.ToString();
         }
+        // An explicit (string) cast of a vector or rotation gives 5 decimals in Second Life ("<1.00000, 2.00000, 3.00000>");
+        // a vector or rotation turned to text inside a list (llList2String, llDumpList2String, (string)list) keeps 6,
+        // which is LSL_Vector/LSL_Rotation.ToString(). Linden's conformance tests (secondlife/slua tests/LSL.test.cpp) check both.
         public static string RotationToString(LSL_Rotation x)
         {
-            return x.ToString();
+            return string.Format(CultureInfo.InvariantCulture, "<{0:0.00000}, {1:0.00000}, {2:0.00000}, {3:0.00000}>", x.x, x.y, x.z, x.s);
         }
         public static string VectorToString(LSL_Vector x)
         {
-            return x.ToString();
+            return string.Format(CultureInfo.InvariantCulture, "<{0:0.00000}, {1:0.00000}, {2:0.00000}>", x.x, x.y, x.z);
         }
         public static LSL_List BoolToList(bool b)
         {

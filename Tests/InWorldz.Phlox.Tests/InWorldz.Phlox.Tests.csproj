@@ -19,6 +19,8 @@
   <ItemGroup>
     <None Include="dispatch-baseline.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\*.lsl" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Linden Lab's LSL conformance scripts from secondlife/slua tests/conformance (MIT), run by LindenLslConformanceTests. -->
+    <None Include="Fixtures\LindenConformance\*.lsl;Fixtures\LindenConformance\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- ZephyrWind's recorded output (OpenSim-Tranquillity #322), read as resources by ZephyrWindSnapshotTests. -->
     <EmbeddedResource Include="Fixtures\Wind\*.bin" />
     <!-- iwStringCodec golden vectors from Halcyon's own code on .NET Framework (Golden/README.md). The

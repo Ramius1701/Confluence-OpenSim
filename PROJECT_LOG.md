@@ -30614,3 +30614,25 @@ empty-password check (owner OK needed).
 - **Deployed 2026-12-16 18:01** (35b747705f, full build tree, 16 targets, 0 problems). Robust restarted
   2026-12-17 03:40; clean start, no warnings or errors; Firestorm sign-in from the viewer confirmed right after
   login (`signed in from the viewer`). Regions needed no restart (search stand-down was already live).
+
+## Linden's LSL conformance tests on both engines; YEngine vector text (2026-12-17)
+
+- **Linden Lab's 49 LSL conformance scripts** (secondlife/slua `tests/conformance`, MIT, from b253d5d611) are copied
+  unchanged into `Tests/InWorldz.Phlox.Tests/Fixtures/LindenConformance` and run on Phlox and YEngine by
+  `LindenLslConformanceTests`, with the expected values from Linden's `tests/LSL.test.cpp`, case for case. Their
+  `print(x)` becomes a say on channel 7 (channel 0 is slowed after 11 lines by OpenSim's LSL_Api, which cut off the
+  first run's YEngine output). First run: 66 of 99 passed.
+- **Baseline.** The differences found are listed in the test's `KnownDifferences` with how many checks each run
+  misses, so the suite stays green and still fails on a new difference; a fix that clears checks must lower its
+  entry. Phlox: division by zero gives Infinity/NaN instead of Math Error (7 scripts), NaN comparisons, float
+  temporaries not narrowed to single precision, `(integer)` of Inf/NaN, compile gaps (comma lists in `for`, bare
+  expression statements, a huge float literal), keys and strings in lists, `concat` out of memory. YEngine:
+  `vector * rotation` for non-unit rotations, `(integer)` of Inf/NaN, `(float)"5.0a"`, `if (k)` on an invalid key,
+  `1e20` literals, constant `1/0` refused at compile, `integer *= float` allowed. Both: `llList2*` convert types
+  Second Life does not.
+- **YEngine `(string)` of a vector or rotation now gives 5 decimals** (`<1.00000, 2.00000, 3.00000>`) as Second Life
+  does; text made inside a list (`llList2String`, `llDumpList2String`, `(string)list`) keeps 6, as in Second Life.
+  Clears vectors, vector_cast, coord_incr, mutate_accessors and check_sl_helpers, and 2 checks each in quaternions,
+  conformance1 and conformance2. OpenSim master has the same 6-decimal cast (`TypeCast.VectorToString`), so this is an
+  upstream PR candidate. Phlox already gave 5.
+- Full suite: 7191 passed, 2 skipped, 1 failed (RegionIdleTests timing test; alone, 38/38). Linden tests 99/99.
