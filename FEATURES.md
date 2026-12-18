@@ -433,6 +433,10 @@ subscription required:
 - Deleting a group cleans up its membership, role, and role-membership
   rows, plus any resident's dangling active-group reference.
 - Grid-wide viewer ban by IP range and client signature.
+- **Program-controlled (AI) avatars** (opensim-master, 2026-12-19): an account can be marked as automated
+  (`set user automated` on the Robust console) and given a human sponsor (`set user sponsor`); `llGetAgentInfo` reports
+  it and NPCs as `AGENT_AUTOMATED`. An estate's "Must not be a scripted agent" keeps them out, asking a visiting
+  avatar's home grid when needed, and people get a notice the first time they chat with one, as in Second Life.
 - **Frozen avatars can be kept from chatting** (`[Chat] FrozenAvatarsCannotChat`, off by default; Tranquillity
   #529): with it on, an avatar frozen by a parcel or god freeze cannot use local chat. Off by default because
   `osAvatarFreeze` and a TeamCombat death also freeze an avatar. The remote console refuses sessions that do not
@@ -507,6 +511,9 @@ Treated as core, not an optional add-on:
 
 - `llSignRSA` / `llVerifyRSA` — RSA signing/verification over PEM keys.
 - `llGetRegionTimeOfDay`, `llTransferOwnership`, `llSitOnLink`.
+- Phlox `llTransferOwnership` asks the agent first, as in SL, and the object changes hands only when they accept;
+  the checks run again at that point, one open offer per object (`TRANSFER_THROTTLE`), no offer to an agent who
+  muted the object or its owner (Tranquillity v1.2 security fix, 2026-12-19).
 - `llGetObjectDetails`' `OBJECT_LOCKED` and `OBJECT_VOLUME_DETECT` -
   `OBJECT_LOCKED` matches the real viewer's own Edit floater "Locked"
   checkbox exactly (the owner's current Move permission is cleared,

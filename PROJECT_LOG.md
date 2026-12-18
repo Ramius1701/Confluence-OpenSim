@@ -30661,3 +30661,39 @@ empty-password check (owner OK needed).
   the contents of", each with the price. `ObjectAccessLogTests` +3 (one per sale type).
 - `Scene.LogObjectAccess` and `ObjectAccessName` are public now, for the client stack and the buy module.
 - Full suite: 7197 passed, 2 skipped, 1 failed (RegionIdleTests timing test; alone, 38/38).
+- **Deployed 2026-12-18 09:2x** (`30b9a7f5b0` build): 214 files to the grid root and all 15 region bins, 0 problems.
+  The running regions pick it up at their next relaunch. `take_copy_restricted` stays off on live. Robust needs no restart
+  (all changes are region-side).
+  Live since the owner's Restart All 12-18 09:51-09:59: all 7 running regions relaunched after the deploy and reached
+  "Startup complete"; no new errors.
+
+## Donor check (2026-12-19)
+
+- opensim-master 66fbff0241..284548da64 (41 commits): our #101-#103 merged; automated/AI avatar accounts, AGENT_AUTOMATED,
+  "Must not be a scripted agent" (DenyBots), bot sponsors and HG bot recognition, first-chat AI warning (Oren Hurvitz);
+  llGetAttachedListFiltered; UDP read-past-end guard and big-endian cleanup; inventory descendents fixes; ubODE native
+  libs; WebRTC group/P2P calls (#86); dotnet10 build (#100); group post-link power in defaults. Not yet merged here.
+- Tranquillity develop unchanged at 7ddfb5d97c. release/v1.2 +688f5eea64 (security advisory merge): Phlox
+  llTransferOwnership asks the agent and transfers only on Accept. Our Phlox copy still transfers at once: port candidate
+  (Phlox is not live). Open PRs #788-#811 new (azdesign-com, KanikaBreed [1.2] backports, JohnLegionH #788/#789).
+- Clones fast-forwarded: secondlife-viewer +8, phoenix-firestorm +44, JoltPhysics +1, Opensimulator_Physx +6,
+  opensim-master +15, wolfviewer +5, Aurora-Viewer +1030. SLua tagged v0.750.0. CoolVLViewer clone is not on G:.
+- Next review points: origin/master 284548da64, tranquillity/develop 7ddfb5d97c, release/v1.2 5edf7b3b55, PRs after #811.
+
+## opensim-master merge and Phlox llTransferOwnership consent (2026-12-19)
+
+- **opensim-master merged to 284548da64** (8e2ad6781c, 24 conflicting files). Ours kept where we had ported the same
+  fix (environment reset rights, inventory fetch #655, WebRTC group/P2P calls #86, the OpenSimDefaults console note,
+  the email throttle); upstream's taken for the groups owner-role refactor, remote console, physics option, throttle
+  block and grid info. The bot gate runs before our new-account and Trial Member gates; our duplicate
+  `AGENT_AUTOMATED` dropped. Prebuild re-run for upstream's three new files.
+- **Database:** upstream's two new columns took version numbers we already use, so they are our next steps:
+  `estate_settings.DenyBots` (MySQL 41, PGSQL 18, SQLite 15) and `UserAccounts.SponsorID` (MySQL 11, PGSQL 8,
+  SQLite 6). Both add a column with a default; they run at the next Robust/region start after deploy. A later
+  upstream merge must keep our numbers. No duplicate :VERSION in any migrations file.
+- **Phlox `llTransferOwnership` asks first** (Tranquillity release/v1.2 688f5eea64, a security advisory fix): the
+  object changes hands only when the agent accepts a dialog, with the checks run again then; one open offer per
+  object (`TRANSFER_THROTTLE`); no offer to an agent who muted the object or its owner. Our copy handed the object
+  over at once, and our one-argument form reassigned ownership of the whole object with only a Transfer check; it
+  now takes the same path. Phlox is off on the live grid. Tests: Tranquillity's, plus `OnReceivedDialog` on the
+  test client; MissingLlFunctionTests 60/60.

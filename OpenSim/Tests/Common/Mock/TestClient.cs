@@ -66,6 +66,8 @@ namespace OpenSim.Tests.Common
         public event TestClientOnSendRegionTeleportDelegate OnTestClientSendRegionTeleport;
 
         public event Action<ISceneEntity, PrimUpdateFlags> OnReceivedEntityUpdate;
+        /// <summary>A script dialog sent to this client: the object, the message, the channel and the buttons.</summary>
+        public event Action<UUID, string, int, string[]> OnReceivedDialog;
 
         public event OnReceivedChatMessageDelegate OnReceivedChatMessage;
         public event Action<GridInstantMessage> OnReceivedInstantMessage;
@@ -774,6 +776,7 @@ namespace OpenSim.Tests.Common
 
         public virtual void SendDialog(string objectname, UUID objectID, UUID ownerID, string ownerFirstName, string ownerLastName, string msg, UUID textureID, int ch, string[] buttonlabels)
         {
+            OnReceivedDialog?.Invoke(objectID, msg, ch, buttonlabels);
         }
 
         public void SendEntityFullUpdateImmediate(ISceneEntity ent)
