@@ -92,7 +92,13 @@ namespace OpenSim.Capabilities.Handlers
                 {
                     OSDMap mfolder = foldersrequested[i] as OSDMap;
                     UUID id = mfolder["folder_id"].AsUUID();
-                    if(!BadRequests.ContainsKey(id))
+                    // [Confluence] Tranquillity #655: a folder already known to be missing is still answered, in bad_folders
+                    // (opensim-master 00783b6c50 leaves it out of the reply, so the viewer gets no answer for it).
+                    if(BadRequests.ContainsKey(id))
+                    {
+                        bad_folders.Add(id);
+                    }
+                    else
                     {
                         LLSDFetchInventoryDescendents llsdRequest = new();
                         try
