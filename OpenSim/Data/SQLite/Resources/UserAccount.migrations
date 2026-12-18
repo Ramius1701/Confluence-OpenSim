@@ -50,3 +50,11 @@ BEGIN;
 ALTER TABLE `UserAccounts` ADD COLUMN `TOSDate` INT NULL;
 
 COMMIT;
+
+:VERSION 6		# ----- opensim-master's SponsorID (its VERSION 4; ours was taken)
+
+BEGIN;
+
+ALTER TABLE `UserAccounts` ADD `SponsorID` CHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000';
+
+COMMIT;

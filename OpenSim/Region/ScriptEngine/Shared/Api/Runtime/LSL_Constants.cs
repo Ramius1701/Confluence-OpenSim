@@ -110,6 +110,8 @@ namespace OpenSim.Region.ScriptEngine.Shared.ScriptBase
         public const int AGENT_BUSY = 0x800;
         public const int AGENT_ALWAYS_RUN = 0x1000;
         public const int AGENT_AUTOPILOT = 0x2000;
+        //ApiDesc The agent is controlled by a program, such as an AI, or is an NPC
+        public const int AGENT_AUTOMATED = 0x4000;
         public const int AGENT_MALE = 0x40000000;
 
         //Particle Systems
@@ -1434,8 +1436,7 @@ namespace OpenSim.Region.ScriptEngine.Shared.ScriptBase
         // llSitOnLink
         public const int SIT_OK = 1;
 
-        // llGetAgentInfo; this simulator sets neither
-        public const int AGENT_AUTOMATED = 0x4000;
+        // llGetAgentInfo; this simulator does not set it (AGENT_AUTOMATED is with the other AGENT_ flags)
         public const int AGENT_FLOATING_VIA_SCRIPTED_ATTACHMENT = 0x8000;
 
         // http_response metadata
@@ -1445,5 +1446,13 @@ namespace OpenSim.Region.ScriptEngine.Shared.ScriptBase
         public const int REGION_FLAG_BLOCK_FLYOVER = 0x8000000;      // llGetRegionFlags
         public const int STATUS_DIE_ON_NO_REZZER = 0x1000;            // llSetStatus
         public const int REZ_FLAG_DIE_ON_NO_REZZER = 0x0100;          // llRezObjectWithParams REZ_FLAGS
+
+        // for llGetAttachedListFiltered
+        public const int FILTER_INCLUDE = 1;
+        public const int FILTER_FLAGS = 2;
+        public const int FILTER_FLAG_HUDS = 0x1;
+        public const int ATTACH_ANY_HUD = -1;
+
+
     }
 }

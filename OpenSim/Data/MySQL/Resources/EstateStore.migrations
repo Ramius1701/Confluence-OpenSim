@@ -115,3 +115,9 @@ BEGIN;
 ALTER TABLE `estate_settings`
 	MODIFY COLUMN `EstateName` varchar(64) CHARACTER SET utf8mb4 DEFAULT NULL;
 COMMIT;
+
+:VERSION 41         #----- opensim-master's DenyBots (its VERSION 37; our 37-40 were taken)
+BEGIN;
+ALTER TABLE `estate_settings`
+    ADD COLUMN `DenyBots` tinyint(4) NOT NULL DEFAULT '0';
+COMMIT;

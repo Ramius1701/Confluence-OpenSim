@@ -107,4 +107,9 @@ CREATE TABLE IF NOT EXISTS estate_blocked_experiences (
 CREATE INDEX IF NOT EXISTS estate_blocked_experiences_estate_id on estate_blocked_experiences(EstateID);
 COMMIT;
 
-
+:VERSION 15
+-- opensim-master's DenyBots (its VERSION 13; ours was taken)
+BEGIN;
+ALTER TABLE `estate_settings`
+    ADD COLUMN `DenyBots` tinyint not null default 0;
+COMMIT;

@@ -167,3 +167,10 @@ WITH (OIDS=FALSE);
 
 CREATE INDEX IF NOT EXISTS "ix_estate_blocked_experiences" ON "public"."estate_blocked_experiences" USING btree("EstateID" "pg_catalog"."int4_ops" ASC NULLS LAST);
 COMMIT;
+
+:VERSION 18
+-- opensim-master's DenyBots (its VERSION 16; ours was taken)
+BEGIN TRANSACTION;
+ALTER TABLE "public"."estate_settings"
+    ADD COLUMN "DenyBots" bool NOT NULL DEFAULT false;
+COMMIT;

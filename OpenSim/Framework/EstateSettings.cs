@@ -253,6 +253,13 @@ namespace OpenSim.Framework
             set { m_DenyNewAccounts = value; }
         }
 
+        private bool m_DenyBots = false;
+        public bool DenyBots
+        {
+            get { return m_DenyBots; }
+            set { m_DenyBots = value; }
+        }
+
         private bool m_AllowEnviromentOverride = false; //keep the mispell so not to go change the dbs
         public bool AllowEnvironmentOverride
         {
@@ -436,6 +443,10 @@ namespace OpenSim.Framework
                             return true;
                         }
                     }
+                    if (DenyBots && (userFlags & Constants.UserFlagAutomated) != 0)
+                    {
+                        return true;
+                    }
                 }
             }
             return false;
@@ -458,6 +469,14 @@ namespace OpenSim.Framework
                 return true;
 
             return false;
+        }
+
+        /// <summary>
+        /// Whether "Must not be a scripted agent" blocks the avatar.
+        /// </summary>
+        public bool DeniesBot(UUID avatarID, int userFlags)
+        {
+            return DenyBots && (userFlags & Constants.UserFlagAutomated) != 0 && !HasAccess(avatarID);
         }
 
         public int EstateBansCount()

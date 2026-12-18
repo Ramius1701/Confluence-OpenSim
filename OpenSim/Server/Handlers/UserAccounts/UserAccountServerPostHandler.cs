@@ -343,6 +343,9 @@ namespace OpenSim.Server.Handlers.UserAccounts
             if (request.TryGetValue("UserCountry", out otmp))
                 existingAccount.UserCountry = otmp.ToString();
 
+            if (request.TryGetValue("SponsorID", out otmp) && UUID.TryParse(otmp.ToString(), out UUID sponsorID))
+                existingAccount.SponsorID = sponsorID;
+
             if (!m_UserAccountService.StoreUserAccount(existingAccount))
             {
                 m_log.ErrorFormat(

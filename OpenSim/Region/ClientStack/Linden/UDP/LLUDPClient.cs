@@ -372,40 +372,18 @@ namespace OpenSim.Region.ClientStack.LindenUDP
 
         public void SetThrottles(byte[] throttleData, float factor)
         {
-            // The block holds seven floats (Firestorm LLViewerThrottleGroup::sendToSim);
-            // keep the current rates when it is shorter.
-            if (throttleData is null || throttleData.Length < 7 * 4)
-            {
-                m_log.DebugFormat("[LLUDPCLIENT]: ignoring a throttle block of {0} bytes from {1}", throttleData?.Length ?? 0, AgentID);
+            if(throttleData is null || throttleData.Length < 28)
                 return;
-            }
-
-            byte[] adjData;
-
-            if (!BitConverter.IsLittleEndian)
-            {
-                byte[] newData = new byte[7 * 4];
-                Buffer.BlockCopy(throttleData, 0, newData, 0, 7 * 4);
-
-                for (int i = 0; i < 7; i++)
-                    Array.Reverse(newData, i * 4, 4);
-
-                adjData = newData;
-            }
-            else
-            {
-                adjData = throttleData;
-            }
 
             // 0.125f converts from bits to bytes
             float scale = 0.125f * factor;
-            float resend = Utils.BytesToFloat(adjData) * scale;
-            float land = Utils.BytesToFloat(adjData, 4) * scale;
-            float wind = Utils.BytesToFloat(adjData, 8) * scale;
-            float cloud = Utils.BytesToFloat(adjData, 12) * scale;
-            float task = Utils.BytesToFloat(adjData, 16) * scale;
-            float texture = Utils.BytesToFloat(adjData, 20) * scale;
-            float asset = Utils.BytesToFloat(adjData, 24) * scale;
+            float resend = Utils.BytesToFloat(throttleData) * scale;
+            float land = Utils.BytesToFloat(throttleData, 4) * scale;
+            float wind = Utils.BytesToFloat(throttleData, 8) * scale;
+            float cloud = Utils.BytesToFloat(throttleData, 12) * scale;
+            float task = Utils.BytesToFloat(throttleData, 16) * scale;
+            float texture = Utils.BytesToFloat(throttleData, 20) * scale;
+            float asset = Utils.BytesToFloat(throttleData, 24) * scale;
 
             resend = Math.Clamp(resend, 1000, m_maxRate);
             land = Math.Clamp(land, 1000, m_maxRate);

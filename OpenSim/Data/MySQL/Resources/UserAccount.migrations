@@ -56,3 +56,8 @@ ALTER TABLE `UserAccounts`
 	MODIFY COLUMN `FirstName` varchar(64) CHARACTER SET utf8mb4 NOT NULL,
 	MODIFY COLUMN `LastName` varchar(64) CHARACTER SET utf8mb4 NOT NULL;
 COMMIT;
+
+:VERSION 11         #----- opensim-master's SponsorID (its VERSION 7; ours was taken)
+BEGIN;
+ALTER TABLE `UserAccounts` ADD `SponsorID` char(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000';
+COMMIT;

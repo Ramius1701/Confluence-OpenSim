@@ -2369,6 +2369,8 @@ namespace OpenSim.Region.CoreModules.World.Estate
             else
                 Scene.RegionInfo.EstateSettings.DenyMinors = false;
 
+            Scene.RegionInfo.EstateSettings.DenyBots = (parms1 & (uint)RegionFlags.DenyBots) != 0;
+
             Scene.EstateDataService.StoreEstateSettings(Scene.RegionInfo.EstateSettings);
 
             if (lastallowEnvOvr && Scene.LandChannel != null && !Scene.RegionInfo.EstateSettings.AllowEnvironmentOverride)
@@ -2386,7 +2388,7 @@ namespace OpenSim.Region.CoreModules.World.Estate
             bool allowDirectTeleport,
             bool denyAnonymous, bool denyAgeUnverified,
             bool alloVoiceChat, bool overridePublicAccess,
-            bool allowEnvironmentOverride)
+            bool allowEnvironmentOverride, bool denyBots)
         {
             bool lastallowEnvOvr = Scene.RegionInfo.EstateSettings.AllowEnvironmentOverride;
 
@@ -2400,6 +2402,7 @@ namespace OpenSim.Region.CoreModules.World.Estate
             Scene.RegionInfo.EstateSettings.TaxFree = overridePublicAccess;
             Scene.RegionInfo.EstateSettings.DenyMinors = denyAgeUnverified;
             Scene.RegionInfo.EstateSettings.AllowEnvironmentOverride = allowEnvironmentOverride;
+            Scene.RegionInfo.EstateSettings.DenyBots = denyBots;
 
             Scene.EstateDataService.StoreEstateSettings(Scene.RegionInfo.EstateSettings);
             if(lastallowEnvOvr && !allowEnvironmentOverride)
@@ -2504,6 +2507,9 @@ namespace OpenSim.Region.CoreModules.World.Estate
 
             if (Scene.RegionInfo.EstateSettings.AllowEnvironmentOverride)
                 flags |= RegionFlags.AllowEnvironmentOverride;
+
+            if (Scene.RegionInfo.EstateSettings.DenyBots)
+                flags |= RegionFlags.DenyBots;
 
             return (uint)flags;
         }

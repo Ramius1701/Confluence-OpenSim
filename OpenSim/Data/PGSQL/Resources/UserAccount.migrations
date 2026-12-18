@@ -72,3 +72,12 @@ BEGIN TRANSACTION;
 ALTER TABLE UserAccounts ADD "TOSDate" integer NULL;
 
 COMMIT;
+
+:VERSION 8
+
+-- opensim-master's SponsorID (its VERSION 6; ours was taken)
+BEGIN TRANSACTION;
+
+ALTER TABLE UserAccounts ADD "SponsorID" uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000';
+
+COMMIT;

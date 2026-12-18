@@ -92,11 +92,7 @@ namespace OpenSim.Capabilities.Handlers
                 {
                     OSDMap mfolder = foldersrequested[i] as OSDMap;
                     UUID id = mfolder["folder_id"].AsUUID();
-                    if(BadRequests.ContainsKey(id))
-                    {
-                        bad_folders.Add(id);
-                    }
-                    else
+                    if(!BadRequests.ContainsKey(id))
                     {
                         LLSDFetchInventoryDescendents llsdRequest = new();
                         try
@@ -244,13 +240,15 @@ namespace OpenSim.Capabilities.Handlers
             {
                 if ((fold = m_LibraryService.LibraryRootFolder.FindFolder(f.folder_id)) is not null)
                 {
-                    InventoryCollection Collection = new();
-                    //ret.Collection.Folders = new List<InventoryFolderBase>();
-                    Collection.Folders = fold.RequestListOfFolders();
-                    Collection.Items = fold.RequestListOfItems();
-                    Collection.OwnerID = m_LibraryService.LibraryRootFolder.Owner;
-                    Collection.FolderID = f.folder_id;
-                    Collection.Version = fold.Version;
+                    InventoryCollection Collection = new()
+                    {
+                        //ret.Collection.Folders = new List<InventoryFolderBase>();
+                        Folders = fold.RequestListOfFolders(),
+                        Items = fold.RequestListOfItems(),
+                        OwnerID = m_LibraryService.LibraryRootFolder.Owner,
+                        FolderID = f.folder_id,
+                        Version = fold.Version
+                    };
 
                     Collection.Descendents = Collection.Items.Count + Collection.Folders.Count;
                     result.Add(Collection);

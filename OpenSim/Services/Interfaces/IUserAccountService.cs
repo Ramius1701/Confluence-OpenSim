@@ -96,6 +96,12 @@ namespace OpenSim.Services.Interfaces
         public bool LocalToGrid = true;
         public int TOSDate;
 
+        /// <summary>
+        /// The human user that is responsible for a bot avatar.
+        /// UUID.Zero if there's none.
+        /// </summary>
+        public UUID SponsorID;
+
         public Dictionary<string, object> ServiceURLs;
 
         public int Created;
@@ -153,6 +159,8 @@ namespace OpenSim.Services.Interfaces
                 DisplayName = otmp.ToString();
             if (kvp.TryGetValue("NameChanged", out otmp))
                 NameChanged = Convert.ToUInt32(otmp.ToString());
+            if (kvp.TryGetValue("SponsorID", out otmp))
+                _ = UUID.TryParse(otmp.ToString(), out SponsorID);
 
             if (kvp.TryGetValue("TOSDate", out otmp))
                 TOSDate = Convert.ToInt32(otmp.ToString());
@@ -191,7 +199,8 @@ namespace OpenSim.Services.Interfaces
                 ["LocalToGrid"] = LocalToGrid.ToString(),
                 ["DisplayName"] = DisplayName,
                 ["NameChanged"] = NameChanged.ToString(),
-                ["TOSDate"] = TOSDate.ToString()
+                ["TOSDate"] = TOSDate.ToString(),
+                ["SponsorID"] = SponsorID.ToString()
             };
 
             if(ServiceURLs.Count == 0)
