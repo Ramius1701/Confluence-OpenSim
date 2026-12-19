@@ -30700,3 +30700,7 @@ empty-password check (owner OK needed).
 - **Merge regression caught by the suite** (dceda295c4): upstream's 00783b6c50 left folders already known to be
   missing out of the inventory-fetch reply; ours answers them in `bad_folders` again (TranquillityFetchAndHeadingTests).
 - Full Phlox suite on 894217bc78: 7201 passed, 2 skipped, 0 failed.
+- **Deployed 2026-12-19 21:29** (2b6c34b66a, 220 files x 16 targets, md5-verified, 0 problems). Robust restarted
+  21:48 and ran both migrations (UserAccount 11, EstateStore 41), no errors. Restart All relaunched the 7 running
+  regions 21:50-21:58, all "Startup complete" by 21:59:49; only the known missing-asset script errors and one
+  degenerate plant mesh, the same as the 12-18 startup.
