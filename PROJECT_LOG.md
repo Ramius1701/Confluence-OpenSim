@@ -30697,3 +30697,6 @@ empty-password check (owner OK needed).
   over at once, and our one-argument form reassigned ownership of the whole object with only a Transfer check; it
   now takes the same path. Phlox is off on the live grid. Tests: Tranquillity's, plus `OnReceivedDialog` on the
   test client; MissingLlFunctionTests 60/60.
+- **Merge regression caught by the suite** (dceda295c4): upstream's 00783b6c50 left folders already known to be
+  missing out of the inventory-fetch reply; ours answers them in `bad_folders` again (TranquillityFetchAndHeadingTests).
+- Full Phlox suite on 894217bc78: 7201 passed, 2 skipped, 0 failed.
