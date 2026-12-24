@@ -30730,4 +30730,7 @@ empty-password check (owner OK needed).
 - **Not ported yet:** signed money and WebRTC service calls, URL filter refusing on DNS failure and proxied targets,
   masking secrets in `config show`, RemoteAdmin console method opt-in.
 - `TestXInventoryDataPlugin.DeleteItems` now returns false when nothing matched, as the three database stores do.
-- Tests: InventoryAndGroupOwnershipTests (8). Full Phlox suite: 7209 passed, 2 skipped, 0 failed. Not deployed yet.
+- Tests: InventoryAndGroupOwnershipTests (8). Full Phlox suite: 7209 passed, 2 skipped, 0 failed.
+- **Deployed 2026-12-25 12:02** (daff23c990, 219 files x 16 targets, md5-verified, 0 problems). No item was found in
+  another owner's folder beforehand. Robust restarted 12:03:49, the 7 running regions 12:06-12:14, all "Startup complete"
+  by 12:15:32; no new errors.
