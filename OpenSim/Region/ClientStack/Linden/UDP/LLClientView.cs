@@ -687,7 +687,7 @@ namespace OpenSim.Region.ClientStack.LindenUDP
             m_udpClient.Shutdown();
 
             // Shutdown the image manager
-            ImageManager.Close();
+            ImageManager?.Close();
             ImageManager = null;
 
             m_entityUpdates.Close();
@@ -6004,7 +6004,7 @@ namespace OpenSim.Region.ClientStack.LindenUDP
 
         void HandleQueueEmpty(ThrottleOutPacketTypeFlags categories)
         {
-            if(m_scene is null)
+            if (m_scene is null)
                 return;
 
             if ((categories & ThrottleOutPacketTypeFlags.Task) != 0)
@@ -6021,21 +6021,24 @@ namespace OpenSim.Region.ClientStack.LindenUDP
             // null once the client is closed: a refill queued before the close can run after it
             if ((categories & ThrottleOutPacketTypeFlags.Texture) != 0)
                 ImageManager?.ProcessImageQueue(m_udpServer.TextureSendLimit);
-    }
+        }
 
         internal bool HandleHasUpdates(ThrottleOutPacketTypeFlags categories)
         {
+            if (m_scene is null)
+                return false;
+
             if ((categories & ThrottleOutPacketTypeFlags.Task) != 0)
             {
                 if (m_entityUpdates.Count > 0)
                     return true;
+
                 if (m_entityProps.Count > 0)
                     return true;
             }
 
             if ((categories & ThrottleOutPacketTypeFlags.Texture) != 0)
             {
-                // null once the client is closed (see HandleQueueEmpty)
                 if (ImageManager?.HasUpdates() == true)
                     return true;
             }
@@ -10149,7 +10152,7 @@ namespace OpenSim.Region.ClientStack.LindenUDP
                 if ((ImageType)block.Type == ImageType.Baked)
                     args.Priority *= 2.0f;
 
-                c.ImageManager.EnqueueReq(args);
+                c.ImageManager?.EnqueueReq(args);
             }
         }
 

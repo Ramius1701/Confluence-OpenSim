@@ -105,7 +105,7 @@ namespace OpenSim.Data.PGSQL
             if (!UUID.TryParse(id, out UUID uuid))
                 return null;
 
-            string query = String.Format("select \"id\", \"type\", \"hash\", \"create_time\", \"access_time\", \"asset_flags\" from {0} where \"id\" = :id", m_Table);
+            string query = String.Format("SELECT id, type, hash, create_time, access_time, asset_flags FROM {0} WHERE id = :id", m_Table);
             using (NpgsqlConnection dbcon = new NpgsqlConnection(m_connectionString))
             using (NpgsqlCommand cmd = new NpgsqlCommand(query, dbcon))
             {
