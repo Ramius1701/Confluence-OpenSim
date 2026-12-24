@@ -66,6 +66,16 @@ namespace OpenSim.Capabilities.Handlers
 
         public void FetchInventoryDescendentsRequest(IOSHttpRequest httpRequest, IOSHttpResponse httpResponse, ExpiringKey<UUID> BadRequests)
         {
+            FetchInventoryDescendentsRequest(httpRequest, httpResponse, BadRequests, UUID.Zero);
+        }
+
+        /// <param name="agentID">
+        /// [Confluence] The agent the cap belongs to, or zero for a caller with none. Folders that are not the library's
+        /// are fetched as this agent's: the owner_id in the request is only what the viewer says. Bad folders are
+        /// remembered per agent (Tranquillity 1b01e53a6d), as one that is bad for this agent may be another's own.
+        /// </param>
+        public void FetchInventoryDescendentsRequest(IOSHttpRequest httpRequest, IOSHttpResponse httpResponse, ExpiringKey<UUID> BadRequests, UUID agentID)
+        {
             //m_log.DebugFormat("[XXX]: FetchInventoryDescendentsRequest in {0}, {1}", (m_Scene == null) ? "none" : m_Scene.Name, request);
 
             List<LLSDFetchInventoryDescendents> folders;
@@ -94,7 +104,7 @@ namespace OpenSim.Capabilities.Handlers
                     UUID id = mfolder["folder_id"].AsUUID();
                     // [Confluence] Tranquillity #655: a folder already known to be missing is still answered, in bad_folders
                     // (opensim-master 00783b6c50 leaves it out of the reply, so the viewer gets no answer for it).
-                    if(BadRequests.ContainsKey(id))
+                    if(BadRequests.ContainsKey(BadKey(agentID, id)))
                     {
                         bad_folders.Add(id);
                     }
@@ -105,6 +115,8 @@ namespace OpenSim.Capabilities.Handlers
                         {
                             llsdRequest.folder_id = id;
                             llsdRequest.owner_id = mfolder["owner_id"].AsUUID();
+                            if (!agentID.IsZero() && (m_LibraryService is null || llsdRequest.owner_id.NotEqual(libOwner)))
+                                llsdRequest.owner_id = agentID;
                             llsdRequest.sort_order = mfolder["sort_order"].AsInteger();
                             llsdRequest.fetch_folders = mfolder["fetch_folders"].AsBoolean();
                             llsdRequest.fetch_items = mfolder["fetch_items"].AsBoolean();
@@ -226,7 +238,7 @@ namespace OpenSim.Capabilities.Handlers
             if (bad_folders.Count > cachedMissing)
             {
                 for (int i = cachedMissing; i < bad_folders.Count; i++)
-                    BadRequests.Add(bad_folders[i]);
+                    BadRequests.Add(BadKey(agentID, bad_folders[i]));
 
                 m_log.WarnFormat("[WEB FETCH INV DESC HANDLER]: Unable to fetch {0} folders owned by {1}: {2}",
                     bad_folders.Count - cachedMissing, requester, string.Join(", ", bad_folders.Skip(cachedMissing).Take(10)));
@@ -234,6 +246,11 @@ namespace OpenSim.Capabilities.Handlers
 
             LLSDxmlEncode2.AddEndMap(lastresponse);
             httpResponse.RawBuffer = LLSDxmlEncode2.EndToBytes(lastresponse);
+        }
+
+        private static UUID BadKey(UUID agentID, UUID folderID)
+        {
+            return agentID.IsZero() ? folderID : UUID.Combine(agentID, folderID);
         }
 
         private void AddLibraryFolders(List<LLSDFetchInventoryDescendents> libFolders, List<InventoryCollection> result)

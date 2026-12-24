@@ -125,6 +125,7 @@ namespace OpenSim.Services.AuthenticationService
             string md5PasswdHash = Util.Md5Hash(Util.Md5Hash(password) + ":" + passwordSalt);
 
             AuthenticationData auth = m_Database.Get(principalID);
+            bool stored;
             if (auth == null)
             {
                 auth = new AuthenticationData();
@@ -132,10 +133,14 @@ namespace OpenSim.Services.AuthenticationService
                 auth.Data = new System.Collections.Generic.Dictionary<string, object>();
                 auth.Data["accountType"] = "UserAccount";
                 auth.Data["webLoginKey"] = UUID.Zero.ToString();
+                auth.Data["passwordHash"] = md5PasswdHash;
+                auth.Data["passwordSalt"] = passwordSalt;
+                stored = m_Database.Store(auth);
             }
-            auth.Data["passwordHash"] = md5PasswdHash;
-            auth.Data["passwordSalt"] = passwordSalt;
-            if (!m_Database.Store(auth))
+            else
+                stored = m_Database.SetPassword(principalID, md5PasswdHash, passwordSalt);
+
+            if (!stored)
             {
                 m_log.DebugFormat("[AUTHENTICATION DB]: Failed to store authentication data");
                 return false;

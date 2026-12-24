@@ -87,10 +87,9 @@ namespace OpenSim.Services.AuthenticationService
                     if (data.Data.TryGetValue("webLoginKey", out object okey ))
                     {
                         string key = okey.ToString();
-                        if (key == password)
+                        if (string.Equals(key, password, StringComparison.OrdinalIgnoreCase)
+                            && m_Database.ConsumeWebLoginKey(principalID, key))
                         {
-                            data.Data["webLoginKey"] = UUID.Zero.ToString();
-                            m_Database.Store(data);
                             return GetToken(principalID, lifetime);
                         }
                         else

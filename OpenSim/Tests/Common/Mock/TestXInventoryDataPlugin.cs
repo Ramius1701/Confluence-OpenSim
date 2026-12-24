@@ -123,7 +123,8 @@ namespace OpenSim.Tests.Common
             XInventoryItem[] itemsToDelete = GetItems(fields, vals);
             Array.ForEach(itemsToDelete, i => m_allItems.Remove(i.inventoryID));
 
-            return true;
+            // as the database stores do: false when there was nothing to delete
+            return itemsToDelete.Length > 0;
         }
 
         public bool MoveItem(string id, string newParent)

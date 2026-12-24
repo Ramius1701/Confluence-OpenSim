@@ -476,7 +476,12 @@ namespace OpenSim.Server.Handlers.Inventory
             UUID folderID = UUID.Zero;
             UUID.TryParse(request["ID"].ToString(), out folderID);
 
-            InventoryFolderBase folder = new InventoryFolderBase(folderID);
+            // a region that has not been updated sends no PRINCIPAL
+            UUID principal = UUID.Zero;
+            if (request.TryGetValue("PRINCIPAL", out object op))
+                UUID.TryParse(op.ToString(), out principal);
+
+            InventoryFolderBase folder = new InventoryFolderBase(folderID, principal);
             if (m_InventoryService.PurgeFolder(folder))
                 return SuccessResult();
             else

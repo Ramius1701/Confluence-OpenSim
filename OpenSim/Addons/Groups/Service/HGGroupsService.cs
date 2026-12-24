@@ -241,7 +241,7 @@ namespace OpenSim.Groups
             }
 
             // check that there isn't already a notice with the same ID
-            if (GetGroupNotice(RequestingAgentID, noticeID) != null)
+            if (m_Database.RetrieveNotice(noticeID) != null)
             {
                 m_log.DebugFormat("[Groups.HGGroupsService]: a notice with the same ID already exists", grec.ServiceLocation);
                 return false;
@@ -265,7 +265,7 @@ namespace OpenSim.Groups
 
         public bool VerifyNotice(UUID noticeID, UUID groupID)
         {
-            GroupNoticeInfo notice = GetGroupNotice(string.Empty, noticeID);
+            NoticeData notice = m_Database.RetrieveNotice(noticeID);
 
             if (notice == null)
                 return false;

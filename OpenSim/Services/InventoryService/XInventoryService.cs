@@ -311,21 +311,26 @@ namespace OpenSim.Services.InventoryService
 
         public virtual InventoryCollection GetFolderContent(UUID principalID, UUID folderID)
         {
-            // This method doesn't receive a valud principal id from the
-            // connector. So we disregard the principal and look
-            // by ID.
-            //
             //m_log.DebugFormat("[XINVENTORY SERVICE]: Fetch contents for folder {0}", folderID.ToString());
             InventoryCollection inventory = new()
             {
                 OwnerID = principalID,
+                FolderID = folderID,
                 Folders = [],
                 Items = []
             };
 
+            // A folder that is not there, or is not this principal's, comes back empty with version zero.
+            InventoryFolderBase folder = GetFolder(principalID, folderID);
+            if (folder is null)
+                return inventory;
+
+            inventory.Version = folder.Version;
+            inventory.OwnerID = folder.Owner;
+
             XInventoryFolder[] folders = m_Database.GetFolders(
-                    ["parentFolderID"],
-                    [folderID.ToString()]);
+                    OwnedFields("parentFolderID", "agentID", principalID),
+                    OwnedValues(folderID, principalID));
 
             foreach (XInventoryFolder x in folders)
             {
@@ -334,8 +339,8 @@ namespace OpenSim.Services.InventoryService
             }
 
             XInventoryItem[] items = m_Database.GetItems(
-                    ["parentFolderID"],
-                    [folderID.ToString()]);
+                    OwnedFields("parentFolderID", "avatarID", principalID),
+                    OwnedValues(folderID, principalID));
 
             foreach (XInventoryItem i in items)
             {
@@ -343,15 +348,20 @@ namespace OpenSim.Services.InventoryService
                 inventory.Items.Add(ConvertToOpenSim(i));
             }
 
-            InventoryFolderBase f = GetFolder(principalID, folderID);
-            if (f != null)
-            {
-                inventory.Version = f.Version;
-                inventory.OwnerID = f.Owner;
-            }
-            inventory.FolderID = folderID;
-
             return inventory;
+        }
+
+        // [Confluence] Tranquillity 36addaea0a: what a caller may read, move and delete is held to the principal it names.
+        // The queries used to go by ID alone, so anyone who had an ID reached another resident's inventory. A read that
+        // names no principal (UUID.Zero, an old connector) still goes by ID; a move or delete that names none is refused.
+        private static string[] OwnedFields(string idField, string ownerField, UUID principalID)
+        {
+            return principalID.IsZero() ? [idField] : [idField, ownerField];
+        }
+
+        private static string[] OwnedValues(UUID id, UUID principalID)
+        {
+            return principalID.IsZero() ? [id.ToString()] : [id.ToString(), principalID.ToString()];
         }
 
         public virtual InventoryCollection[] GetMultipleFoldersContent(UUID principalID, UUID[] folderIDs)
@@ -368,13 +378,11 @@ namespace OpenSim.Services.InventoryService
         {
 //            m_log.DebugFormat("[XINVENTORY]: Fetch items for folder {0}", folderID);
 
-            // Since we probably don't get a valid principal here, either ...
-            //
             List<InventoryItemBase> invItems = new();
 
             XInventoryItem[] items = m_Database.GetItems(
-                    ["parentFolderID"],
-                    [folderID.ToString()]);
+                    OwnedFields("parentFolderID", "avatarID", principalID),
+                    OwnedValues(folderID, principalID));
 
             foreach (XInventoryItem i in items)
                 invItems.Add(ConvertToOpenSim(i));
@@ -386,7 +394,9 @@ namespace OpenSim.Services.InventoryService
         {
 //            m_log.DebugFormat("[XINVENTORY]: Add folder {0} type {1} in parent {2}", folder.Name, folder.Type, folder.ParentID);
 
-            InventoryFolderBase check = GetFolder(folder.Owner, folder.ID);
+            // By ID alone: the viewer picks a new folder's ID, and storing one that another resident already has would
+            // replace their folder.
+            InventoryFolderBase check = GetFolder(UUID.Zero, folder.ID);
             if (check != null)
                 return false;
 
@@ -462,11 +472,15 @@ namespace OpenSim.Services.InventoryService
 
         public virtual bool MoveFolder(InventoryFolderBase folder)
         {
+            // [Confluence] both the folder and where it goes must be the owner's
+            if (folder.Owner.IsZero()
+                || GetFolder(folder.Owner, folder.ID) is null
+                || GetFolder(folder.Owner, folder.ParentID) is null)
+                return false;
+
             return m_Database.MoveFolder(folder.ID.ToString(), folder.ParentID.ToString());
         }
 
-        // We don't check the principal's ID here
-        //
         public virtual bool DeleteFolders(UUID principalID, List<UUID> folderIDs)
         {
             return DeleteFolders(principalID, folderIDs, true);
@@ -495,10 +509,14 @@ namespace OpenSim.Services.InventoryService
             if (!m_AllowDelete)
                 return false;
 
-            // Ignore principal ID, it's bogus at connector level
-            //
+            if (principalID.IsZero())
+                return false;
+
             foreach (UUID id in folderIDs)
             {
+                // [Confluence] only the principal's own folders
+                if (GetFolder(principalID, id) is null)
+                    continue;
                 //if (onlyIfTrash && !ParentIsTrash(id))
                 if (onlyIfTrash && !ParentIsTrashOrLost(id))
                     continue;
@@ -519,6 +537,10 @@ namespace OpenSim.Services.InventoryService
         public virtual bool PurgeFolder(InventoryFolderBase folder, bool onlyIfTrash)
         {
             if (!m_AllowDelete)
+                return false;
+
+            // [Confluence] A region that has not been updated names no owner; it goes by ID, as before.
+            if (folder.Owner.IsNotZero() && GetFolder(folder.Owner, folder.ID) is null)
                 return false;
 
             //if (onlyIfTrash && !ParentIsTrash(folder.ID))
@@ -542,6 +564,16 @@ namespace OpenSim.Services.InventoryService
         {
 //            m_log.DebugFormat(
 //                "[XINVENTORY SERVICE]: Adding item {0} {1} to folder {2} for {3}", item.Name, item.ID, item.Folder, item.Owner);
+
+            // [Confluence] Tranquillity 36addaea0a: an item goes only into a folder of its own owner. One stored in a folder
+            // that is missing or is somebody else's was never seen again.
+            if (item.Folder.IsZero())
+                return false;
+            InventoryFolderBase folder = GetFolder(item.Owner, item.Folder);
+            if (folder is null)
+                return false;
+            if (item.Owner.IsZero())
+                item.Owner = folder.Owner;
 
             if (!m_AcceptsExperienceLinks)
                 item.ExperienceID = UUID.Zero;
@@ -606,18 +638,28 @@ namespace OpenSim.Services.InventoryService
 
         public virtual bool MoveItems(UUID principalID, List<InventoryItemBase> items)
         {
-            // Principal is b0rked. *sigh*
-            //
+            if (principalID.IsZero() || items is null)
+                return false;
+
+            // [Confluence] One refused or missing item does not hold back the rest of the viewer's batch, but the
+            // caller is told that not all of it was done. (Tranquillity refuses the whole batch.)
+            bool all = true;
             foreach (InventoryItemBase i in items)
             {
-                m_Database.MoveItem(i.ID.ToString(), i.Folder.ToString());
+                all &= GetItem(principalID, i.ID) is not null
+                    && GetFolder(principalID, i.Folder) is not null
+                    && m_Database.MoveItem(i.ID.ToString(), i.Folder.ToString());
             }
 
-            return true;
+            return all;
         }
 
         public virtual bool DeleteItems(UUID principalID, List<UUID> itemIDs)
         {
+            if (principalID.IsZero() || itemIDs is null)
+                return false;
+
+            bool all = true;
             if (!m_AllowDelete)
             {
                 // We must still allow links and links to folders to be deleted, otherwise they will build up
@@ -627,29 +669,31 @@ namespace OpenSim.Services.InventoryService
                 foreach (UUID id in itemIDs)
                 {
                     if (!m_Database.DeleteItems(
-                        ["inventoryID", "assetType"],
-                        [id.ToString(), ((sbyte)AssetType.Link).ToString()]))
+                        ["inventoryID", "avatarID", "assetType"],
+                        [id.ToString(), principalID.ToString(), ((sbyte)AssetType.Link).ToString()]))
                     {
                         m_Database.DeleteItems(
-                            ["inventoryID", "assetType"],
-                            [id.ToString(), ((sbyte)AssetType.LinkFolder).ToString()]);
+                            ["inventoryID", "avatarID", "assetType"],
+                            [id.ToString(), principalID.ToString(), ((sbyte)AssetType.LinkFolder).ToString()]);
                     }
                 }
             }
             else
             {
-                // Just use the ID... *facepalms*
-                //
+                // False when an item was not there to delete, which is how a caller that must consume a no-copy item
+                // learns that it did not.
                 foreach (UUID id in itemIDs)
-                    m_Database.DeleteItems("inventoryID", id.ToString());
+                    all &= m_Database.DeleteItems(["inventoryID", "avatarID"], [id.ToString(), principalID.ToString()]);
             }
 
-            return true;
+            return all;
         }
 
         public virtual InventoryItemBase GetItem(UUID principalID, UUID itemID)
         {
-            XInventoryItem[] items = m_Database.GetItems(["inventoryID"], [itemID.ToString()]);
+            XInventoryItem[] items = m_Database.GetItems(
+                    OwnedFields("inventoryID", "avatarID", principalID),
+                    OwnedValues(itemID, principalID));
 
             if (items.Length == 0)
                 return null;
@@ -670,8 +714,8 @@ namespace OpenSim.Services.InventoryService
         public virtual InventoryFolderBase GetFolder(UUID principalID, UUID folderID)
         {
             XInventoryFolder[] folders = m_Database.GetFolders(
-                    new string[] { "folderID"},
-                    new string[] { folderID.ToString() });
+                    OwnedFields("folderID", "agentID", principalID),
+                    OwnedValues(folderID, principalID));
 
             if (folders.Length == 0)
                 return null;

@@ -389,7 +389,7 @@ namespace OpenSim.Services.HypergridService
             foreach (InventoryItemBase item in items)
             {
                 InventoryItemBase originalItem = base.GetItem(item.Owner, item.ID);
-                if (!IsWithinSuitcaseTree(originalItem.Owner, originalItem.Folder))
+                if (originalItem is null || !IsWithinSuitcaseTree(originalItem.Owner, originalItem.Folder))
                 {
                     m_log.DebugFormat("[HG SUITCASE INVENTORY SERVICE]: MoveItems: folder {0} (user {1}) is not within Suitcase tree", item.Folder, item.Owner);
                     return false;

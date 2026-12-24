@@ -518,13 +518,17 @@ namespace OpenSim.Groups
                     // sending run off the thread that delivered the sender's IM, so a large group does not hold it.
                     Util.FireAndForget(_ =>
                     {
+                        // [Confluence] Read back once, as the sender: the service answers only the group's members. Asked
+                        // with no agent, as this used to, it would give every member an empty notice.
+                        GridInstantMessage notice = CreateGroupNoticeIM(remoteClient.AgentId, NoticeID, (byte)InstantMessageDialog.GroupNotice);
+
                         foreach (GroupMembersData member in m_groupData.GetGroupMembers(remoteAgentIDstr, GroupID))
                         {
                             // to the members who take notices and whose roles give "Receive notices"
                             if (member.AcceptNotices && (member.AgentPowers & (ulong)GroupPowers.ReceiveNotices) != 0)
                             {
                                 // Build notice IIM, one of reach, because the sending may be async
-                                GridInstantMessage msg = CreateGroupNoticeIM(UUID.Zero, NoticeID, (byte)InstantMessageDialog.GroupNotice);
+                                GridInstantMessage msg = new GridInstantMessage(notice, false) { timestamp = notice.timestamp };
                                 msg.toAgentID = member.AgentID.Guid;
                                 OutgoingInstantMessage(msg, member.AgentID);
                             }

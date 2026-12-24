@@ -1162,8 +1162,17 @@ namespace OpenSim.Region.CoreModules.Framework.InventoryAccess
 
             //group.SetGroup(remoteClient.ActiveGroupId, remoteClient);
 
-            if (item is not null)
-                DoPostRezWhenFromItem(item, attachment);
+            if (item is not null && !DoPostRezWhenFromItem(item, attachment))
+            {
+                foreach (SceneObjectGroup rezzed in objlist)
+                    m_Scene.DeleteSceneObject(rezzed, false);
+
+                // the viewer has already taken a no-copy item out of its list
+                InventoryItemBase kept = m_Scene.InventoryService.GetItem(item.Owner, item.ID);
+                if (kept is not null)
+                    remoteClient.SendBulkUpdateInventory(kept);
+                return null;
+            }
 
             return group;
         }
@@ -1350,7 +1359,8 @@ namespace OpenSim.Region.CoreModules.Framework.InventoryAccess
         /// </summary>
         /// <param name="item"></param>
         /// <param name="isAttachment"></param>
-        private void DoPostRezWhenFromItem(InventoryItemBase item, bool isAttachment)
+        /// <returns>False if a no-copy item could not be taken from its owner, so that what was rezzed is a second copy.</returns>
+        private bool DoPostRezWhenFromItem(InventoryItemBase item, bool isAttachment)
         {
             if (!m_Scene.Permissions.BypassPermissions())
             {
@@ -1358,9 +1368,19 @@ namespace OpenSim.Region.CoreModules.Framework.InventoryAccess
                 {
                     // If this is done on attachments, no
                     // copy ones will be lost, so avoid it
-                    m_Scene.InventoryService.DeleteItems(item.Owner, new List<UUID>(){ item.ID });
+                    // [Confluence] Tranquillity 429a981f8d. Not for a Hypergrid visitor: no grid lets another delete
+                    // from its residents' suitcases, so they could rez nothing no-copy here.
+                    if (!m_Scene.InventoryService.DeleteItems(item.Owner, new List<UUID>(){ item.ID })
+                        && UserManagementModule.IsLocalGridUser(item.Owner))
+                    {
+                        m_log.ErrorFormat("[INVENTORY ACCESS MODULE]: No-copy item {0} {1} could not be taken from {2}'s inventory; removing what was rezzed from it",
+                            item.Name, item.ID, item.Owner);
+                        return false;
+                    }
                 }
             }
+
+            return true;
         }
 
         protected void AddUserData(SceneObjectGroup sog)

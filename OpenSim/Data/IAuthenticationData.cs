@@ -53,6 +53,15 @@ namespace OpenSim.Data
 
         bool CheckToken(UUID principalID, string token, int lifetime);
 
+        /// <summary>Change the password alone, leaving a web login key stored meanwhile as it is.</summary>
+        bool SetPassword(UUID principalID, string passwordHash, string passwordSalt);
+
+        /// <summary>
+        /// Clear the web login key if it is still <paramref name="key"/>, in one step: of two logins with the same
+        /// key only one gets true. (Tranquillity 0d3a91a4f5.)
+        /// </summary>
+        bool ConsumeWebLoginKey(UUID principalID, string key);
+
         /// <summary>
         /// Remove this principal's authentication row entirely - for
         /// decommissioning an account, not for a routine password reset

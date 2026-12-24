@@ -949,14 +949,28 @@ namespace OpenSim.Region.Framework.Scenes
 
             IInventoryAccessModule invAccess = RequestModuleInterface<IInventoryAccessModule>();
             invAccess?.TransferInventoryAssets(itemCopy, senderId, recipient);
-            AddInventoryItem(itemCopy, false);
+
+            // [Confluence] Tranquillity 429a981f8d: a no-copy item is not left with both, or with neither
+            if (!AddInventoryItem(itemCopy, false))
+            {
+                message = "Unable to add the item to the recipient's inventory.";
+                return null;
+            }
 
             if (!Permissions.BypassPermissions())
             {
                 if ((item.CurrentPermissions & (uint)PermissionMask.Copy) == 0)
                 {
                     List<UUID> items = new() { itemId };
-                    InventoryService.DeleteItems(senderId, items);
+                    // no grid lets another delete from its residents' suitcases, so a Hypergrid visitor keeps theirs
+                    if (!InventoryService.DeleteItems(senderId, items) && (uman is null || uman.IsLocalGridUser(senderId)))
+                    {
+                        m_log.ErrorFormat("[AGENT INVENTORY]: No-copy item {0} {1} could not be taken from {2}'s inventory; taking the copy back from {3}",
+                            item.Name, itemId, senderId, recipient);
+                        InventoryService.DeleteItems(recipient, [itemCopy.ID]);
+                        message = "Unable to take the item from the giver's inventory.";
+                        return null;
+                    }
                 }
             }
 
@@ -1186,7 +1200,9 @@ namespace OpenSim.Region.Framework.Scenes
             foreach (InventoryItemBase b in items)
             {
                 CopyInventoryItem(remoteClient, 0, remoteClient.AgentId, b.ID, b.Folder, null);
-                InventoryItemBase n = InventoryService.GetItem(b.Owner, b.ID);
+                InventoryItemBase n = InventoryService.GetItem(remoteClient.AgentId, b.ID);
+                if (n is null)
+                    continue;
                 n.Folder = destfolder;
                 moveitems.Add(n);
                 remoteClient.SendInventoryItemCreateUpdate(n, 0);

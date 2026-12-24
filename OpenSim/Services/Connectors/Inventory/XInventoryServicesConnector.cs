@@ -396,7 +396,7 @@ namespace OpenSim.Services.Connectors
         public bool PurgeFolder(InventoryFolderBase folder)
         {
             Dictionary<string,object> ret = MakeRequest(
-                $"METHOD=PURGEFOLDER&ID={folder.ID}");
+                $"METHOD=PURGEFOLDER&ID={folder.ID}&PRINCIPAL={folder.Owner}");
             return CheckReturn(ret);
         }
 

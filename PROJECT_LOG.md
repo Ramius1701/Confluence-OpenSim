@@ -30704,3 +30704,30 @@ empty-password check (owner OK needed).
   21:48 and ran both migrations (UserAccount 11, EstateStore 41), no errors. Restart All relaunched the 7 running
   regions 21:50-21:58, all "Startup complete" by 21:59:49; only the known missing-asset script errors and one
   degenerate plant mesh, the same as the 12-18 startup.
+
+## Ownership checks and opensim-master 48a3e2aea6 (2026-12-25)
+
+- **opensim-master merged to 48a3e2aea6** (be282b7d07, 5 conflicting files): UDP client shutdown races, spawn points
+  saved in one transaction, UuidGatherer parser, crash reports no longer copy OpenSim.ini, libomv, our own #76. Our land
+  sale code kept (it also sells to a group), with upstream's handler name.
+- **Ported from Tranquillity release/v1.2** (36addaea0a, 0d3a91a4f5, 429a981f8d, 941b7e3701, 1b01e53a6d):
+  - Inventory service: reads, moves and deletes are held to the principal named; an item goes only into its owner's
+    folder. They went by ID alone.
+  - Group notices only for members (`GetGroupNotice`, `GetGroupNotices`), and no longer cached across agents.
+  - No-copy items: a failed delete of the original undoes the give or rez.
+  - Web login key consumed in one conditional update; a password change no longer rewrites the whole auth row.
+- **Different from Tranquillity, on purpose:**
+  - `AddFolder` looks a new folder's ID up without the owner. The viewer picks that ID, and with the lookup held to the
+    owner an ID in use by another resident passed the check and replaced their folder.
+  - Moving, deleting and purging folders is checked too (theirs is by ID). `PURGEFOLDER` now carries PRINCIPAL; Robust
+    accepts it missing, so Robust can be updated before the regions.
+  - The folder fetch uses the cap's agent; `owner_id` in the request is only what the viewer says.
+  - A sent notice is read back once, as the sender. Read with no agent, as before, members would get empty notices.
+  - A refused item does not hold back the rest of a move or delete; the call returns false.
+  - A missing folder's content is still an empty collection, not null.
+  - The no-copy undo is not applied to Hypergrid visitors: suitcases refuse every delete, so they could rez nothing
+    no-copy here.
+- **Not ported yet:** signed money and WebRTC service calls, URL filter refusing on DNS failure and proxied targets,
+  masking secrets in `config show`, RemoteAdmin console method opt-in.
+- `TestXInventoryDataPlugin.DeleteItems` now returns false when nothing matched, as the three database stores do.
+- Tests: InventoryAndGroupOwnershipTests (8). Full Phlox suite: 7209 passed, 2 skipped, 0 failed. Not deployed yet.

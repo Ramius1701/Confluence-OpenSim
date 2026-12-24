@@ -437,6 +437,10 @@ subscription required:
   (`set user automated` on the Robust console) and given a human sponsor (`set user sponsor`); `llGetAgentInfo` reports
   it and NPCs as `AGENT_AUTOMATED`. An estate's "Must not be a scripted agent" keeps them out, asking a visiting
   avatar's home grid when needed, and people get a notice the first time they chat with one, as in Second Life.
+- **Inventory and group notices answer only their owner** (Tranquillity v1.2, extended; 2026-12-25): the inventory
+  service reads, moves and deletes items and folders only for the resident they belong to, and group notices go only to
+  the group's members. A no-copy item that cannot be taken from its owner when it is given or rezzed is not duplicated,
+  and a web login key works once even for two logins at the same moment.
 - **Frozen avatars can be kept from chatting** (`[Chat] FrozenAvatarsCannotChat`, off by default; Tranquillity
   #529): with it on, an avatar frozen by a parcel or god freeze cannot use local chat. Off by default because
   `osAvatarFreeze` and a TeamCombat death also freeze an avatar. The remote console refuses sessions that do not
