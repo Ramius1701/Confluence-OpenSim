@@ -70,13 +70,13 @@ namespace OpenSim.Services.InventoryService.Tests
             UUID ownerId = TestHelpers.ParseTail(0x2);
             UUID itemId = TestHelpers.ParseTail(0x10);
             UUID assetId = TestHelpers.ParseTail(0x20);
-            Assert.That(xis.CreateUserInventory(ownerId), Is.True);
-            UUID folderId = xis.GetRootFolder(ownerId).ID;
             int invType = (int)InventoryType.Animation;
             int assetType = (int)AssetType.Animation;
             string itemName = "item1";
 
             IInventoryService xis = CreateXInventoryService();
+            Assert.That(xis.CreateUserInventory(ownerId), Is.True);
+            UUID folderId = xis.GetRootFolder(ownerId).ID;
 
             InventoryItemBase itemToStore
                 = new InventoryItemBase(itemId, ownerId)
@@ -113,14 +113,14 @@ namespace OpenSim.Services.InventoryService.Tests
             UUID ownerId = TestHelpers.ParseTail(0x2);
             UUID itemId = TestHelpers.ParseTail(0x10);
             UUID assetId = TestHelpers.ParseTail(0x20);
-            Assert.That(xis.CreateUserInventory(ownerId), Is.True);
-            UUID folderId = xis.GetRootFolder(ownerId).ID;
             int invType = (int)InventoryType.Animation;
             int assetType = (int)AssetType.Animation;
             string itemName = "item1";
             string itemName2 = "item2";
 
             IInventoryService xis = CreateXInventoryService();
+            Assert.That(xis.CreateUserInventory(ownerId), Is.True);
+            UUID folderId = xis.GetRootFolder(ownerId).ID;
 
             InventoryItemBase itemToStore
                 = new InventoryItemBase(itemId, ownerId)
@@ -160,6 +160,11 @@ namespace OpenSim.Services.InventoryService.Tests
             itemToStore.AssetType = assetType2;
             itemToStore.Name = itemName3;
 
+            // An update that names another owner is refused
+            Assert.That(xis.UpdateItem(itemToStore), Is.False);
+            Assert.That(xis.GetItem(ownerId, itemId).Name, Is.EqualTo(itemName2));
+
+            itemToStore.Owner = ownerId;
             Assert.That(xis.UpdateItem(itemToStore), Is.True);
 
             itemRetrieved = xis.GetItem(itemRetrieved.Owner, itemRetrieved.ID);
@@ -172,6 +177,120 @@ namespace OpenSim.Services.InventoryService.Tests
             Assert.That(itemRetrieved.InvType, Is.EqualTo(invType));
             Assert.That(itemRetrieved.AssetType, Is.EqualTo(assetType));
             Assert.That(itemRetrieved.Name, Is.EqualTo(itemName3));
+        }
+
+        private static readonly UUID m_ownerID = TestHelpers.ParseTail(0x2);
+        private static readonly UUID m_otherID = TestHelpers.ParseTail(0x3);
+
+        /// <summary>
+        /// A service with an inventory for each of two users, and one item in the Objects folder of the first.
+        /// </summary>
+        private IInventoryService CreateForTwoUsers(out InventoryItemBase item)
+        {
+            IInventoryService xis = CreateXInventoryService();
+            xis.CreateUserInventory(m_ownerID);
+            xis.CreateUserInventory(m_otherID);
+
+            item = new InventoryItemBase(TestHelpers.ParseTail(0x10), m_ownerID)
+            {
+                Name = "item1",
+                AssetID = TestHelpers.ParseTail(0x20),
+                AssetType = (int)AssetType.Object,
+                InvType = (int)InventoryType.Object,
+                Folder = xis.GetFolderForType(m_ownerID, FolderType.Object).ID,
+                CreatorId = m_ownerID.ToString()
+            };
+            Assert.That(xis.AddItem(item), Is.True);
+            return xis;
+        }
+
+        [Test]
+        public void TestItemIsReadOnlyAsItsOwner()
+        {
+            TestHelpers.InMethod();
+            IInventoryService xis = CreateForTwoUsers(out InventoryItemBase item);
+
+            Assert.That(xis.GetItem(m_ownerID, item.ID), Is.Not.Null);
+            Assert.That(xis.GetItem(m_otherID, item.ID), Is.Null);
+            Assert.That(xis.GetFolder(m_otherID, item.Folder), Is.Null);
+            Assert.That(xis.GetFolderItems(m_otherID, item.Folder), Is.Empty);
+            Assert.That(xis.GetFolderContent(m_otherID, item.Folder).Items, Is.Empty);
+            Assert.That(xis.GetFolderContent(m_ownerID, item.Folder).Items.Count, Is.EqualTo(1));
+
+            // a caller that names nobody still reads by ID
+            Assert.That(xis.GetItem(UUID.Zero, item.ID), Is.Not.Null);
+        }
+
+        [Test]
+        public void TestItemIsMovedAndDeletedOnlyByItsOwner()
+        {
+            TestHelpers.InMethod();
+            IInventoryService xis = CreateForTwoUsers(out InventoryItemBase item);
+
+            InventoryItemBase move = new InventoryItemBase(item.ID, m_otherID) { Folder = xis.GetRootFolder(m_otherID).ID };
+            Assert.That(xis.MoveItems(m_otherID, [move]), Is.False);
+            Assert.That(xis.MoveItems(m_ownerID, [move]), Is.False, "into another user's folder");
+            Assert.That(xis.DeleteItems(m_otherID, [item.ID]), Is.False);
+            Assert.That(xis.DeleteItems(UUID.Zero, [item.ID]), Is.False);
+            Assert.That(xis.GetItem(m_ownerID, item.ID).Folder, Is.EqualTo(item.Folder));
+
+            move.Folder = xis.GetRootFolder(m_ownerID).ID;
+            Assert.That(xis.MoveItems(m_ownerID, [move]), Is.True);
+            Assert.That(xis.GetItem(m_ownerID, item.ID).Folder, Is.EqualTo(move.Folder));
+            Assert.That(xis.DeleteItems(m_ownerID, [item.ID]), Is.True);
+            Assert.That(xis.GetItem(m_ownerID, item.ID), Is.Null);
+        }
+
+        [Test]
+        public void TestItemIsAddedOnlyToItsOwnersFolder()
+        {
+            TestHelpers.InMethod();
+            IInventoryService xis = CreateForTwoUsers(out InventoryItemBase item);
+
+            item.ID = TestHelpers.ParseTail(0x11);
+            item.Folder = xis.GetRootFolder(m_otherID).ID;
+            Assert.That(xis.AddItem(item), Is.False);
+            item.Folder = TestHelpers.ParseTail(0x99);
+            Assert.That(xis.AddItem(item), Is.False);
+        }
+
+        [Test]
+        public void TestNewFolderCannotTakeAnotherUsersFolderID()
+        {
+            TestHelpers.InMethod();
+            IInventoryService xis = CreateForTwoUsers(out InventoryItemBase item);
+
+            InventoryFolderBase taken = new InventoryFolderBase(
+                item.Folder, "taken", m_otherID, (short)FolderType.None, xis.GetRootFolder(m_otherID).ID, 1);
+            Assert.That(xis.AddFolder(taken), Is.False);
+            Assert.That(xis.UpdateFolder(taken), Is.False);
+            Assert.That(xis.GetFolder(m_ownerID, item.Folder), Is.Not.Null);
+        }
+
+        [Test]
+        public void TestFolderIsMovedPurgedAndDeletedOnlyByItsOwner()
+        {
+            TestHelpers.InMethod();
+            IInventoryService xis = CreateForTwoUsers(out InventoryItemBase item);
+
+            UUID trashID = xis.GetFolderForType(m_ownerID, FolderType.Trash).ID;
+            InventoryFolderBase folder = new InventoryFolderBase(
+                TestHelpers.ParseTail(0x30), "folder", m_ownerID, (short)FolderType.None, trashID, 1);
+            Assert.That(xis.AddFolder(folder), Is.True);
+            item.ID = TestHelpers.ParseTail(0x11);
+            item.Folder = folder.ID;
+            Assert.That(xis.AddItem(item), Is.True);
+
+            Assert.That(xis.MoveFolder(new InventoryFolderBase(folder.ID, m_otherID) { ParentID = xis.GetRootFolder(m_otherID).ID }), Is.False);
+            Assert.That(xis.PurgeFolder(new InventoryFolderBase(folder.ID, m_otherID)), Is.False);
+            xis.DeleteFolders(m_otherID, [folder.ID]);
+            Assert.That(xis.GetFolder(m_ownerID, folder.ID).ParentID, Is.EqualTo(trashID));
+            Assert.That(xis.GetItem(m_ownerID, item.ID), Is.Not.Null);
+
+            Assert.That(xis.PurgeFolder(new InventoryFolderBase(folder.ID, m_ownerID)), Is.True);
+            Assert.That(xis.GetItem(m_ownerID, item.ID), Is.Null);
+            xis.DeleteFolders(m_ownerID, [folder.ID]);
+            Assert.That(xis.GetFolder(m_ownerID, folder.ID), Is.Null);
         }
     }
 }

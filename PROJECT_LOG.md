@@ -30734,3 +30734,8 @@ empty-password check (owner OK needed).
 - **Deployed 2026-12-25 12:02** (daff23c990, 219 files x 16 targets, md5-verified, 0 problems). No item was found in
   another owner's folder beforehand. Robust restarted 12:03:49, the 7 running regions 12:06-12:14, all "Startup complete"
   by 12:15:32; no new errors.
+- **Two more requests go by the agent, not the owner the viewer names:** the UDP `FetchInventory` request
+  (AsyncInventorySender) and the item attached to a group notice (both group modules). InventoryRequestOwnerTests (5);
+  the three that name another resident's item fail on the 12-25 deploy's DLLs. Not deployed yet.
+- XInventoryServiceTests used the service before declaring it (that file is not in the build). Corrected, with the
+  ownership tests from the upstream branch added. Run from a temporary NUnit project with the folder fetch tests: 15 passed.

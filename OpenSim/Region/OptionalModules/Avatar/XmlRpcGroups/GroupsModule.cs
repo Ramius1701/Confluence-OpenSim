@@ -531,7 +531,8 @@ namespace OpenSim.Region.OptionalModules.Avatar.XmlRpcGroups
 
                     if(!itemID.IsZero() && !ownerID.IsZero())
                     {
-                        item = scene.InventoryService.GetItem(ownerID, itemID);
+                        // only the sender's own item can be attached, whatever owner the viewer names
+                        item = scene.InventoryService.GetItem(remoteClient.AgentId, itemID);
                         if (item != null)
                         {
                             if((item.CurrentPermissions & (uint)(PermissionMask.Transfer | PermissionMask.Copy)) !=

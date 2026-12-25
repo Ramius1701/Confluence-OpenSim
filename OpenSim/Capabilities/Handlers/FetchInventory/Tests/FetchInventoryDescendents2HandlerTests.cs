@@ -127,7 +127,7 @@ namespace OpenSim.Capabilities.Handlers.FetchInventory.Tests
             Console.WriteLine("Number of descendents: " + m_rootDescendents);
         }
 
-        private string dorequest(FetchInvDescHandler handler, string request)
+        private string dorequest(FetchInvDescHandler handler, string request, UUID agentID = default)
         {
             TestOSHttpRequest req = new TestOSHttpRequest();
             TestOSHttpResponse resp = new TestOSHttpResponse();
@@ -135,7 +135,7 @@ namespace OpenSim.Capabilities.Handlers.FetchInventory.Tests
             using (MemoryStream ms = new MemoryStream(Utils.StringToBytes(request), false))
             {
                 req.InputStream = ms;
-                handler.FetchInventoryDescendentsRequest(req, resp, bad);
+                handler.FetchInventoryDescendentsRequest(req, resp, bad, agentID);
             }
             return Util.UTF8.GetString(resp.RawBuffer);
         }
@@ -297,6 +297,24 @@ namespace OpenSim.Capabilities.Handlers.FetchInventory.Tests
             //Assert.That(llsdresponse.Contains("bad_folders</key><array><uuid>00000000-0000-0000-0000-000000000000"), Is.True, "Folder Zero should be a bad folder");
 
             Console.WriteLine(llsdresponse);
+        }
+
+        [Test]
+        public void Test_006_FetchIsAsTheCapsAgent()
+        {
+            TestHelpers.InMethod();
+
+            FetchInvDescHandler handler = new FetchInvDescHandler(m_scene.InventoryService, null, m_scene);
+
+            // the request names the folder's owner, but the cap belongs to somebody else
+            string request = "<llsd><map><key>folders</key><array><map><key>fetch_folders</key><integer>1</integer><key>fetch_items</key><boolean>1</boolean><key>folder_id</key><uuid>";
+            request += m_notecardsFolder;
+            request += "</uuid><key>owner_id</key><uuid>";
+            request += m_userID.ToString();
+            request += "</uuid><key>sort_order</key><integer>1</integer></map></array></map></llsd>";
+
+            Assert.That(dorequest(handler, request, m_userID).Contains("Test Notecard 1"), Is.True);
+            Assert.That(dorequest(handler, request, TestHelpers.ParseTail(0x99)).Contains("Test Notecard 1"), Is.False);
         }
     }
 

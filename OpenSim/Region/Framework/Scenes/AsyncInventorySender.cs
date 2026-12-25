@@ -134,7 +134,8 @@ namespace OpenSim.Region.Framework.Scenes
                         var items = new List<InventoryItemBase>();
                         for(int i = 0; i < fh.Items.Length; ++i )
                         {
-                            InventoryItemBase item = m_scene.InventoryService.GetItem(fh.Owners[i], fh.Items[i]);
+                            // the client's own items: the owner in the packet is only what the viewer says
+                            InventoryItemBase item = m_scene.InventoryService.GetItem(fh.Client.AgentId, fh.Items[i]);
                             if (item == null)
                                 continue;
 
