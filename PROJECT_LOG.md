@@ -30750,3 +30750,10 @@ empty-password check (owner OK needed).
 - **#660** (37e2bb734a): an attachment arriving with its avatar no longer costs a region store delete. Ours also covers the
   second try, when a stale copy of the attachment is replaced. An object worn from the ground is still deleted.
 - Tests: ArrivalLookupTests (4).
+- **Deployed 2026-12-26 to 12-27** (dc594373a7, which also carries 550da39d35's two ownership fixes): 214 files x 16
+  targets, md5-verified, 0 problems. Robust and the 7 regions in use relaunched 2026-12-27 09:14 to 09:24; all reached
+  "Startup complete" with only the warnings and missing-asset errors of earlier starts.
+  Confirmed in-world by the owner 2026-12-27: group notice attachment, attachments kept across a teleport, and an object
+  worn from the ground staying gone after a restart.
+- Full suite before the push: every test passed at least once. Two failed once each: MoneyTransferTests (a timeout under
+  load) and NotecardReadersSharingAPrimTests, which fails about 4% of runs on the previous build too.
