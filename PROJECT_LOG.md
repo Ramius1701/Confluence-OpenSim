@@ -30739,3 +30739,14 @@ empty-password check (owner OK needed).
   the three that name another resident's item fail on the 12-25 deploy's DLLs. Not deployed yet.
 - XInventoryServiceTests used the service before declaring it (that file is not in the build). Corrected, with the
   ownership tests from the upstream branch added. Run from a temporary NUnit project with the folder fetch tests: 15 passed.
+
+## Donor check and two Tranquillity fixes (2026-12-26)
+
+- **Donors:** opensim-master unchanged at 48a3e2aea6 (merged). Tranquillity develop aa7b8d6172, release/v1.2 165ddc5032,
+  no PR after #857. Not needed here: #613 (our sculpt scaling already ignores alpha), #661 (we store thumbnails), #857
+  (tests); #657 belongs to Confluence-Voice; #662 (thread-pool figures in the watchdog log) not taken.
+- **#611 follow-up** (9713dbb3fc): a creator name that came with an object, whose account does not exist, is looked up
+  once until it expires (an hour) or the resident arrives. We had #611 without this and asked again every time.
+- **#660** (37e2bb734a): an attachment arriving with its avatar no longer costs a region store delete. Ours also covers the
+  second try, when a stale copy of the attachment is replaced. An object worn from the ground is still deleted.
+- Tests: ArrivalLookupTests (4).

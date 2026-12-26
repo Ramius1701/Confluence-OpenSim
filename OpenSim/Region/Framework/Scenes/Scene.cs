@@ -3226,6 +3226,15 @@ namespace OpenSim.Region.Framework.Scenes
         /// <returns>True if the SceneObjectGroup was added, False if it was not</returns>
         public bool AddSceneObject(SceneObjectGroup sceneObject)
         {
+            return AddSceneObject(sceneObject, false);
+        }
+
+        /// <summary>
+        /// As above. arrivingAttachment is true only for an attachment that came with its avatar; see
+        /// IAttachmentsModule.AttachObject.
+        /// </summary>
+        public bool AddSceneObject(SceneObjectGroup sceneObject, bool arrivingAttachment)
+        {
             if (sceneObject.OwnerID.IsZero())
             {
                 m_log.ErrorFormat("[SCENE]: Owner ID for {0} was zero", sceneObject.UUID);
@@ -3277,7 +3286,7 @@ namespace OpenSim.Region.Framework.Scenes
                     // We currently do this in Scene.MakeRootAgent() instead.
                     bool attached = false;
                     if (AttachmentsModule is not null)
-                        attached = AttachmentsModule.AttachObject(sp, grp, 0, false, false, true, UUID.Zero);
+                        attached = AttachmentsModule.AttachObject(sp, grp, 0, false, false, true, UUID.Zero, arrivingAttachment);
 
                     if (attached)
                         RootPrim.RemFlag(PrimFlags.TemporaryOnRez);

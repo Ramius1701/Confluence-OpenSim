@@ -3455,7 +3455,7 @@ namespace OpenSim.Region.CoreModules.Framework.EntityTransfer
                     continue;
                 }
 
-                if (!m_scene.AddSceneObject(so))
+                if (!m_scene.AddSceneObject(so, true))
                 {
                     SceneObjectGroup oldAttachment = m_scene.GetSceneObjectGroup(so.UUID);
                     if (oldAttachment != null && oldAttachment.OwnerID.Equals(sp.UUID) && oldAttachment.IsAttachmentCheckFull())
@@ -3465,7 +3465,7 @@ namespace OpenSim.Region.CoreModules.Framework.EntityTransfer
                             so.Name, so.UUID, sp.Name, m_sceneName);
 
                         m_scene.DeleteSceneObject(oldAttachment, true);
-                        if (m_scene.AddSceneObject(so))
+                        if (m_scene.AddSceneObject(so, true))
                             continue;
                     }
 

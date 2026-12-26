@@ -94,6 +94,14 @@ namespace OpenSim.Region.Framework.Interfaces
                     bool addToInventory, bool append, UUID experience);
 
         /// <summary>
+        /// As above. With arriving true the region store is not asked to delete the object: only for an attachment that
+        /// came with its avatar, by teleport or crossing, and so was never stored here. An object worn from the ground
+        /// must be deleted, or it is back on the ground after a restart. [Tranquillity #660]
+        /// </summary>
+        bool AttachObject(IScenePresence sp, SceneObjectGroup grp, uint AttachmentPt, bool silent,
+                    bool addToInventory, bool append, UUID experience, bool arriving);
+
+        /// <summary>
         /// Rez an attachment from user inventory and change inventory status to match.
         /// </summary>
         /// <param name="sp"></param>

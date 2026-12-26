@@ -485,7 +485,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
             }
 
             // [Tranquillity #504] residents of this grid whose account the batch did not return
-            foreach (UserData ud in TakeResidentsAwaitingAccount(untried, missing))
+            foreach (UserData ud in TakeLocalNamesAfterMiss(untried, missing))
                 ret[ud.Id] = ud.FirstName + " " + ud.LastName;
 
             if (missing.Count == 0 || m_gridUserService == null)
@@ -622,7 +622,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
             }
 
             // [Tranquillity #504] residents of this grid whose account the batch did not return
-            foreach (UserData ud in TakeResidentsAwaitingAccount(untried, missing))
+            foreach (UserData ud in TakeLocalNamesAfterMiss(untried, missing))
                 ret[ud.Id] = ud.FirstName + " " + ud.LastName;
 
             if (missing.Count == 0 || m_gridUserService == null)
@@ -745,7 +745,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
             }
 
             // [Tranquillity #504] residents of this grid whose account the batch did not return
-            foreach (UserData ud in TakeResidentsAwaitingAccount(untried, missing))
+            foreach (UserData ud in TakeLocalNamesAfterMiss(untried, missing))
                 ret.Add(ud);
 
             if (missing.Count == 0 || m_gridUserService == null)
@@ -1073,7 +1073,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
                     userdata.DisplayName = account.DisplayName;
                     userdata.NameChanged = Utils.UnixTimeToDateTime(account.NameChanged);
                 }
-                else if (IsResidentAwaitingAccount(userdata))
+                else if (UseKnownLocalNameAfterMiss(userdata))
                     return true;
             }
 
@@ -1141,26 +1141,36 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
         }
 
         /// <summary>
-        /// A resident of this grid whose names came with their arrival and whose account has not been read yet, so
-        /// their display name is not known. [Tranquillity #504]
+        /// A name that came with an imported object. Its creator may have no account here at all. [Tranquillity #611]
         /// </summary>
-        private static bool IsResidentAwaitingAccount(UserData ud)
+        private sealed class CreatorHint : UserData { }
+
+        /// <summary>
+        /// Whether a missed account lookup can be answered with the local name already known. A resident who arrived
+        /// is asked about again, as the lookup must have failed; for a creator the miss is remembered until the name
+        /// expires or they arrive. [Tranquillity #504, #611]
+        /// </summary>
+        private static bool UseKnownLocalNameAfterMiss(UserData ud)
         {
-            return ud.IsLocal && !ud.IsUnknownUser && !ud.HasGridUserTried;
+            if (!ud.IsLocal || ud.IsUnknownUser || ud.HasGridUserTried)
+                return false;
+
+            if (ud is CreatorHint)
+                ud.HasGridUserTried = true;
+            return true;
         }
 
         /// <summary>
-        /// Takes out of a batch lookup the residents of this grid whose account it did not return. Every resident here
-        /// has an account, so the lookup failed for them: they are answered with the names from their arrival and left
-        /// to be asked again, instead of being settled for half an hour without their display name or looked up in
-        /// the grid user service, which has none.
+        /// Takes out of a batch lookup the local names whose account it did not return. They are answered with the
+        /// name already known, instead of being looked up in the grid user service, which has none. See
+        /// UseKnownLocalNameAfterMiss for which of them are asked about again.
         /// </summary>
-        private static List<UserData> TakeResidentsAwaitingAccount(Dictionary<UUID, UserData> untried, List<string> missing)
+        private static List<UserData> TakeLocalNamesAfterMiss(Dictionary<UUID, UserData> untried, List<string> missing)
         {
             List<UserData> residents = new List<UserData>();
             foreach (UserData ud in untried.Values)
             {
-                if (IsResidentAwaitingAccount(ud))
+                if (UseKnownLocalNameAfterMiss(ud))
                     residents.Add(ud);
             }
 
@@ -1210,7 +1220,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
             UserData oldUser;
             if (m_userCacheByID.TryGetValue(uuid, out oldUser))
             {
-                if (!oldUser.IsUnknownUser)
+                if (!oldUser.IsUnknownUser && oldUser is not CreatorHint)
                 {
                     if (CheckUrl(homeURL, out bool cachedLocal, out OSHHTPHost cachedHost))
                     {
@@ -1329,7 +1339,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
 
             homeURL = parts[0];
 
-            var oldUser = new UserData();
+            var oldUser = new CreatorHint();
             oldUser.Id = id;
             oldUser.HasGridUserTried = false;
             oldUser.IsUnknownUser = false;
@@ -1373,7 +1383,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
                     oldUser.IsUnknownUser = true;
                 }
             }
-            m_userCacheByID.Add(id, oldUser, NOEXPIRE);
+            m_userCacheByID.Add(id, oldUser, oldUser.IsLocal ? LOCALEXPIRE : NOEXPIRE);
         }
 
         public bool RemoveUser(UUID uuid)
@@ -1399,7 +1409,7 @@ namespace OpenSim.Region.CoreModules.Framework.UserManagement
 
             UserAccount account = m_userAccountService.GetUserAccount(m_Scenes[0].RegionInfo.ScopeID, uuid);
             if (account == null)
-                return u != null && IsResidentAwaitingAccount(u);
+                return u != null && UseKnownLocalNameAfterMiss(u);
 
             if(u == null || u.IsLocal)
                 AddUser(account);
