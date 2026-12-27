@@ -76,6 +76,19 @@ alongside the existing support-ticket system.
   resident what to do next until their first visit in-world.
 - Pages carry a description and picture for search engines and shared
   links.
+- "What you can do from your viewer" on Help and Features: reporting,
+  blocking, search, groups, profile, display name, land and uploads, with
+  Firestorm's menu names.
+- Banned and deleted accounts (negative user level) are not listed in
+  people search, on the website or in the viewer, or on the Economy page.
+  Admin pages show them.
+- The Economy page shows grid totals to everybody and a resident their own
+  balance. Names, balances and payments of others are for admins only.
+- Free first region (Grid Settings > Economy): only after the trial
+  period (`NewAccountThresholdDays`), only for somebody who has been
+  in-world in the last 7 days, and one per person across all
+  avatars linked to the same web account. Trial Members can buy a region
+  at the normal price, which does not use up the free one; the site says so.
 - One look on every page: the same header photo, colors and buttons on
   public pages, resident and admin pages, and the viewer's login screen.
   Drop `hero.jpg` (about 2000 pixels wide) next to `logo.*` in the

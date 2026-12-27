@@ -30799,3 +30799,21 @@ empty-password check (owner OK needed).
 - Website backups (OAR, IAR) are saved on the server and not offered as a download; the OpenSim page says so.
 - Checked on the private test server: every page address without an unhandled error, 14 pages at phone width, settings
   saved by an admin only and escaped. The Firestorm link was read from its source, not tried in a running viewer.
+
+## 2026-12-27 — Viewer features listed on the site; free first region only after the trial; banned accounts not listed
+
+- The site sent people to a web form for things the viewer does itself. Help and Features now list them, and the start
+  pages say that abuse reports are sent from the viewer. Menu names were read from Firestorm's own files.
+- The free first region had no trial check: a new account could claim one at once, and every further avatar on the same
+  web account could claim another. Now a Trial Member pays the normal price (the store shows the date the free one is
+  available and asks before charging), and free claims by all linked avatars count. A paid region is not a claim.
+  Claiming also takes a viewer login or logout in the last 7 days; without one the claim is refused, not charged. Avatars without a web account can only be checked on their own.
+- People search listed banned and deleted accounts. Filtered in the website's search and message recipients, and in the
+  account server's name search, which regions use for the viewer's people search and avatar picker. Ordinary residents
+  are level 0, so only negative levels are hidden. Lookups by id or full name are unchanged.
+- Economy page: names, balances and payments were public, without a login. They are for admins only now; everybody still
+  sees the totals, and residents their own balance.
+- Economy page: Top Balances and Recent Transactions leave the same accounts out, and balances whose account no longer
+  exists (they were listed by id).
+- Checked on the private test server: trial charged, first free after it even with a paid one before, second charged,
+  second avatar of the same person charged; banned and deleted accounts gone from both searches.

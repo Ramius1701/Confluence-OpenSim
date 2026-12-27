@@ -402,6 +402,8 @@ namespace OpenSim.Server.Handlers.WebInterface
             // but deliberately the same config surface so an operator who
             // already has SMTP configured for in-world email doesn't need a
             // second, differently-named section for this.
+            m_trialDays = config.Configs["UserAccountService"]?.GetInt("NewAccountThresholdDays", 30) ?? 30;
+
             IConfig smtpConfig = config.Configs["SMTP"];
             if (smtpConfig != null && smtpConfig.GetBoolean("enabled", false))
             {
@@ -1690,10 +1692,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             {
                 string freeRegionType = freeRegionOffer.Value.RegionType;
                 sb.Append("<div class=\"content-card\"><h2>Your first ").Append(Html(freeRegionType)).Append(" is free</h2><p>")
-                  .Append(freeRegionOffer.Value.IsRecurring
-                        ? "New residents get the first period free. After that it renews at the regular price."
-                        : "New residents get one " + Html(freeRegionType) + " region from us, with no recurring fee.")
-                  .Append(" <a href=\"").Append(BasePath).Append("/store\">Claim yours</a></p></div>");
+                  .Append(FreeFirstRegionText()).Append(" <a href=\"").Append(BasePath).Append("/store\">See it in the store</a></p></div>");
             }
 
             sb.Append(RenderStartPaths());
@@ -1833,7 +1832,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             AppendFact(sb, "What do I need?", "A Windows, Mac or Linux computer and a free program called a viewer. A computer that plays 3D games is best, though the viewer's graphics can be turned down. A phone is not enough for the full experience.");
             AppendFact(sb, "Do I have to talk?", "No. Most people type. You can use voice if you have a microphone, and it is fine to only watch.");
             AppendFact(sb, "Will people know who I am?", "They see the name you choose at sign-up. Pick a made-up one if you like, and only tell people what you want them to know.");
-            AppendFact(sb, "What if somebody bothers me?", "You can block anybody, teleport away, and report them to the staff. Our <a href=\"" + BasePath + "/support\">support page</a> reaches us directly.");
+            AppendFact(sb, "What if somebody bothers me?", "Click them with the right mouse button to block or report them. Reports go straight to our staff, and you can teleport away at any time.");
             sb.Append("</tbody></table>");
             AppendStartEnd(sb, request, "Ready to try " + gridName + "?", "Sign-up takes a minute. After that we show you which viewer to get and how to move around.");
             WritePage(request, response, PageTitle("New to virtual worlds"), sb.ToString());
@@ -1851,10 +1850,13 @@ namespace OpenSim.Server.Handlers.WebInterface
               .Append("<p>Many grids are joined by the Hypergrid. With one account you can teleport from one grid to another, as you would between regions.</p></section>");
 
             sb.Append("<section class=\"home-section\"><h2>What you will recognize</h2><table class=\"facts\"><tbody>");
-            AppendFact(sb, "Your viewer", "Firestorm works here too. You need the version made for OpenSim. <a href=\"" + BasePath + "/viewers\">Get it and add our grid</a>");
+            AppendFact(sb, "Your viewer", "Firestorm works here too, with the menus you know. You need the version made for OpenSim. <a href=\"" + BasePath + "/viewers\">Get it and add our grid</a>");
             AppendFact(sb, "Building", "Prims, mesh, sculpts, animations and the same build tools.");
             AppendFact(sb, "Scripting", "LSL works, and most scripts run as they are. OpenSim adds functions of its own, called OSSL.");
-            AppendFact(sb, "Everything else", "Groups, friends, profiles, parcels, estates, landmarks and teleports work the way you know them.");
+            AppendFact(sb, "People and land", "Groups, friends, profiles, parcels, estates, landmarks and teleports work the way you know them.");
+            AppendFact(sb, "Search", "Press Ctrl+F for places, people, groups, events, classifieds and land for sale.");
+            AppendFact(sb, "Block and report", "Right-click a person or an object, as in Second Life. Abuse reports go to this grid's own staff, with a snapshot if you add one.");
+            AppendFact(sb, "All of it", "<a href=\"" + BasePath + "/help#in-viewer\">What you can do from your viewer</a>");
             sb.Append("</tbody></table></section>");
 
             sb.Append("<section class=\"home-section\"><h2>What is different</h2><table class=\"facts\"><tbody>");
@@ -1890,6 +1892,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             AppendFact(sb, "Software", "OpenSimulator, Confluence build " + Html(global::OpenSim.VersionInfo.DisplayVersionNumber) + ". The source is public. <a href=\"" + BasePath + "/features\">Full technical details</a>");
             AppendFact(sb, "Scripts", "LSL and OSSL, with many of Second Life's newer functions added.");
             AppendFact(sb, "Content", "Mesh, PBR materials, bakes on mesh and EEP environments. What you see also depends on your viewer.");
+            AppendFact(sb, "In the viewer", "Search, profiles, groups, display names, block list and abuse reports are part of the grid and work from Firestorm. <a href=\"" + BasePath + "/help#in-viewer\">See the list</a>");
             AppendFact(sb, "Regions", "Standard sizes and larger varregions. You can restart your own regions from this website.");
             AppendFact(sb, "Backups", "Start an OAR of your region or an IAR of your inventory from your account pages. The file is saved on our server, so <a href=\"" + BasePath + "/support\">ask us</a> if you want a copy.");
             AppendFact(sb, "Uptime", "See for yourself on the <a href=\"" + BasePath + "/gridstatus\">status page</a>.");
@@ -1901,6 +1904,23 @@ namespace OpenSim.Server.Handlers.WebInterface
               .Append("Please only bring content you have the right to use.</p></section>");
             AppendStartEnd(sb, request, "Make " + gridName + " your home", "An account is free, and you can still travel to other grids with it.");
             WritePage(request, response, PageTitle("Looking for a new home grid"), sb.ToString());
+        }
+
+        // What residents do inside the viewer, not on this website. Menu names are Firestorm's.
+        private static string RenderInViewer()
+        {
+            StringBuilder sb = new StringBuilder("<section class=\"home-section\" id=\"in-viewer\"><h2>What you can do from your viewer</h2>");
+            sb.Append("<p>You don't need this website for everyday things. The menu names below are Firestorm's, and other viewers are much the same.</p><table class=\"facts\"><tbody>");
+            AppendFact(sb, "Report somebody", "Right-click the person or object and choose Report, or open Help &gt; Report Abuse. You can add a snapshot. It goes straight to our staff.");
+            AppendFact(sb, "Block somebody", "Right-click and choose Block. Everybody you blocked is under Comm &gt; Block List, where you can undo it.");
+            AppendFact(sb, "Search", "Press Ctrl+F to find places, people, groups, events, classifieds and land for sale.");
+            AppendFact(sb, "Friends and groups", "Ctrl+Shift+F opens your friends and Ctrl+Shift+G your groups. You can start a group of your own there.");
+            AppendFact(sb, "Your profile", "Open Avatar &gt; Profile to write about yourself, add a picture and picks, and set a display name.");
+            AppendFact(sb, "Get around", "Ctrl+M opens the world map, and World &gt; Destinations shows places to visit. Save a place you like with World &gt; Landmark this Place.");
+            AppendFact(sb, "Pay and buy", "Right-click a person or object to pay them, or an object for sale to buy it.");
+            AppendFact(sb, "Build and upload", "Right-click the ground and choose Build. Images, sounds, animations and mesh are under Build &gt; Upload.");
+            AppendFact(sb, "Take pictures", "Press Ctrl+Shift+S for a snapshot.");
+            return sb.Append("</tbody></table></section>").ToString();
         }
 
         private void AppendStartEnd(StringBuilder sb, IOSHttpRequest request, string title, string text)
@@ -1937,11 +1957,25 @@ namespace OpenSim.Server.Handlers.WebInterface
 
         private void AppendCheapestRegion(StringBuilder sb)
         {
+            string free = FreeFirstRegionText();
+            if (free.Length > 0)
+                AppendFact(sb, "Your first region", free);
             StoreCatalogItem cheapest = RegionOffers().FirstOrDefault();
             if (cheapest != null)
                 AppendFact(sb, "Your own region", "From " + Html(m_currencySymbol) + " " + cheapest.PriceConfluence.ToString("N0")
                         + (cheapest.DurationDays > 0 ? " for " + cheapest.DurationDays + " days" : string.Empty)
                         + ". You order it in the store and it is set up for you. <a href=\"" + BasePath + "/store\">See regions and prices</a>");
+        }
+
+        // Empty when the grid has no such offer, or its owner chose not to advertise it.
+        private string FreeFirstRegionText()
+        {
+            var offer = GetFreeFirstRegionOfferType(UUID.Zero);
+            if (offer == null)
+                return string.Empty;
+            return "Your first " + Html(offer.Value.RegionType) + " is free once your " + m_trialDays + "-day trial period is over"
+                    + (offer.Value.IsRecurring ? ", for the first period." : ", with no recurring fee.") + " One per person, and you need to have been in-world in the last " + FreeRegionVisitDays + " days to claim it. "
+                    + "Trial Members can't claim one, but they can buy a region with " + Html(m_currencySymbol) + (m_gloebitEnabled ? " or G$" : string.Empty) + " at any time.";
         }
 
         private string RenderRegionOffers()
@@ -1956,7 +1990,11 @@ namespace OpenSim.Server.Handlers.WebInterface
                   .Append(" m</td><td>").Append(offer.PrimAmount > 0 ? offer.PrimAmount.ToString("N0") : "-").Append("</td><td>")
                   .Append(offer.MaxAgentsAmount > 0 ? offer.MaxAgentsAmount.ToString("N0") : "-").Append("</td><td>").Append(Html(m_currencySymbol)).Append(' ')
                   .Append(offer.PriceConfluence.ToString("N0")).Append(offer.DurationDays > 0 ? " for " + offer.DurationDays + " days" : string.Empty).Append("</td></tr>");
-            return sb.Append("</table></div><p><a href=\"").Append(BasePath).Append("/store\">Open the store</a></p></section>").ToString();
+            string free = FreeFirstRegionText();
+            sb.Append("</table></div>");
+            if (free.Length > 0)
+                sb.Append("<p><strong>").Append(free).Append("</strong></p>");
+            return sb.Append("<p><a href=\"").Append(BasePath).Append("/store\">Open the store</a></p></section>").ToString();
         }
 
         // Both arguments are HTML.
@@ -2515,6 +2553,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             AppendFact(sb, "Change your look", "Open your inventory with Ctrl+I. Click clothing or an outfit with the right mouse button to wear it.");
             AppendFact(sb, "Lost?", "Press Ctrl+Shift+H to go home. If somebody bothers you, click them with the right mouse button to block or report them.");
             sb.Append("</tbody></table><p>Stuck on something else? <a href=\"").Append(BasePath).Append("/support\">Ask us</a>. No question is too small.</p></section>");
+            sb.Append(RenderInViewer());
 
             sb.Append("<h2><i class=\"bi bi-box-arrow-in-right ic-blue\"></i> Logging In</h2>");
             sb.Append("<p>Add ").Append(Html(gridName)).Append(" to your viewer's grid manager using this login URI:</p>");
@@ -2526,6 +2565,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             sb.Append("<h2><i class=\"bi bi-person-plus ic-purple\"></i> Creating an Account</h2>");
             sb.Append("<p>Sign up for free from the home page. You'll get a full inventory and a home region ")
               .Append("assigned automatically.</p>");
+            sb.Append("<p>For the first ").Append(m_trialDays).Append(" days you are a Trial Member. ").Append(FreeFirstRegionText()).Append("</p>");
 
             sb.Append("<h2><i class=\"bi bi-list-task ic-amber\"></i> Common Tasks</h2><div class=\"feature-grid-3\">");
             AppendIconFeatureCard(sb, "person-gear", "ic-blue", "Manage Your Account", new[]
@@ -3973,6 +4013,8 @@ namespace OpenSim.Server.Handlers.WebInterface
             if (!string.IsNullOrEmpty(search))
             {
                 List<UserAccount> candidates = m_UserAccountService.GetUserAccounts(UUID.Zero, search);
+                // Banned and deleted accounts have a negative level.
+                candidates?.RemoveAll(c => c.UserLevel < 0);
                 if (candidates == null || candidates.Count == 0)
                 {
                     sb.Append("<p>No residents found.</p>");
@@ -4189,8 +4231,28 @@ namespace OpenSim.Server.Handlers.WebInterface
             AppendStat(sb, "Total Transactions", m_CurrencyService.NumberOfTransactions(UUID.Zero, UUID.Zero).ToString("N0"), "all time");
             sb.Append("</div>");
 
-            List<CurrencyBalanceEntry> topBalances = m_CurrencyService.GetTopBalances(10);
-            sb.Append("<h2><i class=\"bi bi-trophy ic-green\"></i> Top Balances</h2>");
+            // Who has how much and who paid whom is for the grid's administrators only. Everybody else gets the totals above
+            // and their own balance.
+            if (session == null || !session.IsAdmin)
+            {
+                WritePage(request, response, PageTitle("Economy"), sb.ToString());
+                return;
+            }
+
+            // Banned and deleted accounts (negative level) and balances whose account is gone are left out, so more
+            // rows are read than shown.
+            Dictionary<UUID, UserAccount> accounts = new Dictionary<UUID, UserAccount>();
+            UserAccount AccountOf(UUID id)
+            {
+                if (!accounts.TryGetValue(id, out UserAccount found))
+                    accounts[id] = found = id == UUID.Zero ? null : m_UserAccountService?.GetUserAccount(UUID.Zero, id);
+                return found;
+            }
+            bool IsHidden(UUID id) => AccountOf(id)?.UserLevel < 0;
+
+            List<CurrencyBalanceEntry> topBalances = m_CurrencyService.GetTopBalances(200)?
+                    .Where(b => AccountOf(b.PrincipalID) != null && !IsHidden(b.PrincipalID)).Take(10).ToList();
+            sb.Append("<h2><i class=\"bi bi-trophy ic-green\"></i> Top Balances</h2><p class=\"news-meta\">Only administrators see this list and the one below.</p>");
             if (topBalances == null || topBalances.Count == 0)
             {
                 sb.Append("<p>No funded accounts yet.</p>");
@@ -4201,11 +4263,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 int rank = 1;
                 foreach (CurrencyBalanceEntry entry in topBalances)
                 {
-                    UserAccount account = m_UserAccountService?.GetUserAccount(UUID.Zero, entry.PrincipalID);
-                    string name = account != null ? account.Name : entry.PrincipalID.ToString();
-                    string nameCell = account != null
-                            ? "<a href=\"" + BasePath + "/profile?id=" + entry.PrincipalID + "\">" + Html(name) + "</a>"
-                            : Html(name);
+                    string nameCell = "<a href=\"" + BasePath + "/profile?id=" + entry.PrincipalID + "\">" + Html(AccountOf(entry.PrincipalID).Name) + "</a>";
 
                     sb.Append("<tr><td>#").Append(rank).Append("</td><td>").Append(nameCell).Append("</td>")
                       .Append("<td>").Append(m_currencySymbol).Append(" ").Append(entry.Balance.ToString("N0")).Append("</td></tr>");
@@ -4214,7 +4272,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                 sb.Append("</table>");
             }
 
-            List<CurrencyTransfer> recent = m_CurrencyService.GetTransactionHistory(UUID.Zero, UUID.Zero, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow, 0, 20);
+            List<CurrencyTransfer> recent = m_CurrencyService.GetTransactionHistory(UUID.Zero, UUID.Zero, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow, 0, 200)?
+                    .Where(t => !IsHidden(t.FromAgent) && !IsHidden(t.ToAgent)).Take(20).ToList();
             sb.Append("<h2><i class=\"bi bi-clock-history ic-amber\"></i> Recent Transactions</h2>");
             if (recent == null || recent.Count == 0)
             {
@@ -4225,10 +4284,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                 sb.Append("<table><tr><th>Date</th><th>From</th><th>To</th><th>Amount</th></tr>");
                 foreach (CurrencyTransfer t in recent)
                 {
-                    UserAccount fromAccount = t.FromAgent != UUID.Zero ? m_UserAccountService?.GetUserAccount(UUID.Zero, t.FromAgent) : null;
-                    UserAccount toAccount = t.ToAgent != UUID.Zero ? m_UserAccountService?.GetUserAccount(UUID.Zero, t.ToAgent) : null;
-                    string fromName = fromAccount != null ? fromAccount.Name : "System";
-                    string toName = toAccount != null ? toAccount.Name : "System";
+                    string fromName = AccountOf(t.FromAgent)?.Name ?? "System";
+                    string toName = AccountOf(t.ToAgent)?.Name ?? "System";
 
                     sb.Append("<tr><td>").Append(Html(t.TransferDate.ToString("yyyy-MM-dd HH:mm"))).Append("</td>")
                       .Append("<td>").Append(Html(fromName)).Append("</td>")
@@ -5653,6 +5710,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 AppendIconFeatureCard(sb, "bag", "ic-pink", "Shop and settle in", shopping.ToArray());
             }
             sb.Append("</div>");
+            sb.Append(RenderInViewer());
 
             AppendMembershipPerksSection(sb, GetSetting("MembershipPerksFree", string.Empty), GetSetting("MembershipPerksExtra", string.Empty));
 
@@ -5686,7 +5744,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             {
                 ("Native Mute List", true, "Server-side mute list, no addon module required"),
                 ("Grid-Wide Viewer Ban", true, "IP-range and hardware-signature bans enforced at login"),
-                ("Abuse Reports", true, "In-viewer reporting with a web-based admin queue")
+                ("Abuse Reports", true, "Sent from the viewer's own Report Abuse window, snapshot included, to a web-based admin queue")
             });
 
             AppendIconFeatureCard(sb, "gear-wide-connected", "ic-purple", "Platform Services", new[]
@@ -6075,6 +6133,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             if ((category == "all" || category == "people") && m_UserAccountService != null)
             {
                 List<UserAccount> people = m_UserAccountService.GetUserAccounts(UUID.Zero, query);
+                people.RemoveAll(p => p.UserLevel < 0);
                 if (people.Count > 0)
                 {
                     totalResults += people.Count;
@@ -9344,7 +9403,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                     + "<form method=\"post\" action=\"" + BasePath + "/admin/settings/economy/save\">"
                     + "<label>Banker avatar UUID<br/><input type=\"text\" name=\"banker_avatar_id\" value=\"" + Html(bankerAvatarID) + "\" placeholder=\"00000000-0000-0000-0000-000000000000\"></label><br/>"
                     + "<h2>Free First Region</h2>"
-                    + "<p class=\"news-meta\">A real acquisition incentive, not a requirement - a resident's first-ever region of the chosen type is free, "
+                    + "<p class=\"news-meta\">A real acquisition incentive, not a requirement - a resident's first-ever region of the chosen type is free once their trial period is over (" + m_trialDays + " days, NewAccountThresholdDays in Robust's [UserAccountService]) and they have been in-world in the last " + FreeRegionVisitDays + " days. It is one per person, counting all avatars linked to the same web account; "
                     + "every one after that (and every other region type) charges the normal catalog price same as always. Set to \"(none)\" to turn this off entirely - "
                     + "every region then always charges its normal price. The home page banner can also be hidden independently below, while still honoring the discount at checkout "
                     + "(e.g. word-of-mouth only, not advertised).</p>"
@@ -14253,6 +14312,11 @@ namespace OpenSim.Server.Handlers.WebInterface
             List<StoreCatalogItem> items = m_StoreService.GetActiveCatalogItems().OrderBy(i => i.SortOrder).ToList();
             List<GridRegion> ownedRegions = session != null ? GetRegionsOwnedBy(session.PrincipalID) : new List<GridRegion>();
 
+            string freeRegionType = GetSetting("FreeFirstRegionType", "Homestead");
+            bool canStillClaim = session != null && !string.IsNullOrEmpty(freeRegionType) && !HasClaimedFreeRegion(session.PrincipalID, freeRegionType);
+            DateTime? trialEnds = canStillClaim ? TrialEnds(session.PrincipalID) : null;
+            bool needsVisit = canStillClaim && trialEnds == null && !HasVisitedRecently(session.PrincipalID);
+
             // For the RegionOrder estate picker below - the resident's own
             // existing estates, so checkout can offer "join one of these"
             // as an alternative to always creating a brand new estate.
@@ -14425,9 +14489,23 @@ namespace OpenSim.Server.Handlers.WebInterface
 
                     if (session != null)
                     {
+                        // Somebody in their trial period may expect this one to be free, so say what it costs them today.
+                        string confirm = string.Empty;
+                        if (trialEnds != null && item.ItemType == "RegionOrder" && item.RegionType == freeRegionType)
+                        {
+                            string ends = trialEnds.Value.ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture);
+                            sb.Append("<p class=\"store-desc\"><strong>You are a Trial Member until ").Append(ends).Append(". You can claim your free ")
+                              .Append(Html(freeRegionType)).Append(" after that. If you buy one now, you pay the price above.</strong></p>");
+                            confirm = " onsubmit=\"return confirm('You pay the normal price for this region. Your free one is available after " + ends + ". Buy it now?');\"";
+                        }
+
+                        if (needsVisit && item.ItemType == "RegionOrder" && item.RegionType == freeRegionType)
+                            sb.Append("<p class=\"store-desc\"><strong>Your free ").Append(Html(freeRegionType)).Append(" is waiting. Log in with your viewer first: you need to have been in-world in the last ")
+                              .Append(FreeRegionVisitDays).Append(" days to claim it.</strong></p>");
+
                         bool canBuy = (item.ItemType != "PrimPack" && item.ItemType != "MaxAgentsPack") || ownedRegions.Count > 0;
 
-                        sb.Append("<form method=\"post\" action=\"").Append(BasePath).Append("/store/buy\">");
+                        sb.Append("<form method=\"post\" action=\"").Append(BasePath).Append("/store/buy\"").Append(confirm).Append(">");
                         sb.Append("<input type=\"hidden\" name=\"catalog_item_id\" value=\"").Append(item.ID).Append("\">");
 
                         if (item.ItemType == "PrimPack" || item.ItemType == "MaxAgentsPack")
@@ -14516,6 +14594,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                 {
                     sb.Append("<div class=\"store-section\"><div class=\"store-section-title\"><i class=\"bi bi-map ic-cyan\"></i> Regions</div>");
                     sb.Append("<p class=\"store-section-sub\">Buy your own region, sized and provisioned automatically on checkout.</p>");
+                    string freeRegion = FreeFirstRegionText();
+                    if (freeRegion.Length > 0)
+                        sb.Append("<p class=\"store-section-sub\"><strong>").Append(freeRegion).Append("</strong></p>");
                     // Homestead and Openspace are both single-size entry
                     // tiers (no VarRegion variants) - grouped under one
                     // shared heading so their two cards sit side by side
@@ -14637,7 +14718,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                     order.Updated = DateTime.UtcNow;
                     m_StoreService.StoreOrder(order);
                     ProcessPaidOrder(order, item);
-                    return BasePath + "/store?message=" + Uri.EscapeDataString("Your first Homestead is free - welcome! Your region is being provisioned now.");
+                    return BasePath + "/store?message=" + Uri.EscapeDataString("Your first " + item.RegionType + " is free - welcome! Your region is being provisioned now.");
                 }
 
                 if (currency == "Confluence")
@@ -14717,6 +14798,46 @@ namespace OpenSim.Server.Handlers.WebInterface
             return scaledStart * 2;
         }
 
+        // How long a self-registered account stays a Trial Member - the same setting UserAccountService promotes by.
+        private readonly int m_trialDays = 30;
+
+        // The free first region is one per person, not one per avatar: claims by any avatar linked to the same web
+        // account count, or somebody could collect a region with each avatar they create. A region that was paid for is
+        // not a claim, so buying one during the trial period doesn't use up the free one.
+        private bool HasClaimedFreeRegion(UUID residentId, string regionType)
+        {
+            HashSet<UUID> avatars = new HashSet<UUID> { residentId };
+            WebAccountAvatarLink own = m_WebAccountService?.GetLinkForAvatar(residentId);
+            if (own != null)
+                foreach (WebAccountAvatarLink link in m_WebAccountService.GetLinkedAvatars(own.WebAccountID))
+                    avatars.Add(link.AvatarPrincipalID);
+
+            return avatars.Any(avatar => m_StoreService.GetOrdersByResident(avatar)
+                    .Any(o => o.OrderType == "RegionOrder" && o.AmountCharged == 0
+                            && m_StoreService.GetCatalogItem(o.CatalogItemID)?.RegionType == regionType));
+        }
+
+        // Claiming the free region takes a visit in-world within this many days: the trial period alone doesn't stop somebody
+        // who signs up, waits and claims a region they never use.
+        private const int FreeRegionVisitDays = 7;
+
+        // The Online flag is not used, it can stay set after a crash. A login to this website is not a visit.
+        private bool HasVisitedRecently(UUID residentId)
+        {
+            GridUserInfo info = m_GridUserService?.GetGridUserInfo(residentId.ToString());
+            DateTime since = DateTime.UtcNow.AddDays(-FreeRegionVisitDays);
+            return info != null && (info.Login >= since || info.Logout >= since);
+        }
+
+        // The day a Trial Member's trial period ends, null for everybody else.
+        private DateTime? TrialEnds(UUID residentId)
+        {
+            UserAccount account = m_UserAccountService?.GetUserAccount(UUID.Zero, residentId);
+            if (account == null || AccountMembershipHelper.GetMembershipType(account.UserFlags) != AccountMembershipHelper.TrialMember)
+                return null;
+            return Utils.UnixTimeToDateTime((uint)account.Created).AddDays(m_trialDays);
+        }
+
         private StoreOrder BuildStoreOrder(WebSession session, StoreCatalogItem item, string currency, Dictionary<string, string> form, out string error)
         {
             error = null;
@@ -14758,10 +14879,18 @@ namespace OpenSim.Server.Handlers.WebInterface
             string freeFirstRegionType = GetSetting("FreeFirstRegionType", "Homestead");
             if (!string.IsNullOrEmpty(freeFirstRegionType) && item.ItemType == "RegionOrder" && item.RegionType == freeFirstRegionType && m_StoreService != null)
             {
-                bool hadOneBefore = m_StoreService.GetOrdersByResident(session.PrincipalID)
-                        .Any(o => o.OrderType == "RegionOrder" && m_StoreService.GetCatalogItem(o.CatalogItemID)?.RegionType == freeFirstRegionType);
-                if (!hadOneBefore)
+                // Trial Members pay the normal price, so that throwaway accounts can't collect regions nobody uses. The store
+                // page tells them so before they buy.
+                if (TrialEnds(session.PrincipalID) == null && !HasClaimedFreeRegion(session.PrincipalID, freeFirstRegionType))
                 {
+                    // Refused, not charged: one visit in-world and it is free.
+                    if (!HasVisitedRecently(session.PrincipalID))
+                    {
+                        error = "Your first " + freeFirstRegionType + " is free, but you need to have been in-world in the last " + FreeRegionVisitDays
+                                + " days to claim it. Log in with your viewer, have a look around, and then come back here.";
+                        return null;
+                    }
+
                     order.AmountCharged = 0;
                     order.Notes = "First " + freeFirstRegionType + " - free";
                 }
@@ -20388,9 +20517,7 @@ namespace OpenSim.Server.Handlers.WebInterface
 
             if (residentId != UUID.Zero)
             {
-                bool alreadyClaimed = m_StoreService.GetOrdersByResident(residentId)
-                        .Any(o => o.OrderType == "RegionOrder" && m_StoreService.GetCatalogItem(o.CatalogItemID)?.RegionType == regionType);
-                if (alreadyClaimed)
+                if (HasClaimedFreeRegion(residentId, regionType))
                     return null;
             }
 

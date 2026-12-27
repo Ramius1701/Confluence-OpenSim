@@ -230,7 +230,10 @@ namespace OpenSim.Region.CoreModules.ServiceConnectorsOut.UserAccounts
 
         public List<UserAccount> GetUserAccounts(UUID scopeID, string query)
         {
-            return UserAccountService.GetUserAccounts(scopeID, query);
+            // Same as UserAccountServerPostHandler: banned and deleted accounts are not listed.
+            List<UserAccount> accounts = UserAccountService.GetUserAccounts(scopeID, query);
+            accounts?.RemoveAll(a => a.UserLevel < 0);
+            return accounts;
         }
 
         // Update all updatable fields

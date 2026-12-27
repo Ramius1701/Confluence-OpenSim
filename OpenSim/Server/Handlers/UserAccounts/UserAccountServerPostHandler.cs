@@ -188,6 +188,9 @@ namespace OpenSim.Server.Handlers.UserAccounts
             string query = oquery.ToString().Trim();
             if(!string.IsNullOrEmpty(query))
                 accounts = m_UserAccountService.GetUserAccounts(scopeID, query);
+            // This is the name search regions use for the viewer's people search and avatar picker. Banned and deleted
+            // accounts have a negative level and are not listed; lookups by id or full name still find them.
+            accounts?.RemoveAll(a => a.UserLevel < 0);
 
             Dictionary<string, object> result = new Dictionary<string, object>();
             if ((accounts == null) || accounts.Count == 0)
