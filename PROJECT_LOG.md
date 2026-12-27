@@ -30778,3 +30778,7 @@ empty-password check (owner OK needed).
   escaped on output. GridStatusFeedTests and WebRegionStatusCacheTests pass (10).
 - Found, not fixed: on SQLite, SQLiteRegionData compares region positions as text, so range lookups (world map, region
   counts) find nothing. MySQL and MariaDB are not affected.
+- **Deployed 2026-12-27** (73bef7fb84): 214 files x 16 targets, md5-verified, 0 problems. Robust restarted 13:48, the
+  second hub region 13:52, now flagged FallbackRegion so the welcome area is the only DefaultRegion. 18 public
+  addresses answer 200 and the Robust log has no errors since the restart. The other six regions still run the
+  previous build; nothing in this change needs them restarted.
