@@ -1683,7 +1683,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             hero.Append("</div>");
 
             StringBuilder sb = new StringBuilder();
-            sb.Append(RenderAnnouncement());
+            sb.Append(RenderAnnouncements());
 
             // A free first region is the best offer a grid can make a newcomer - see GetFreeFirstRegionOfferType's own
             // comment and Admin > Grid Settings > Economy.
@@ -2087,7 +2087,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                 sb.Append("<span>").Append(onlineNow.ToString("N0")).Append(onlineNow == 1 ? " person" : " people").Append(" online</span>");
             sb.Append("<span>").Append(regions.Count.ToString("N0")).Append(regions.Count == 1 ? " place" : " places").Append(" open</span></div></div>");
 
-            sb.Append(RenderAnnouncement());
+            // Two at most, so the places still fit the login window; the home page has them all.
+            sb.Append("<div class=\"welcome-note\">").Append(RenderAnnouncements(2, true)).Append("</div>");
 
             bool showPeople = GetSetting("ShowBusiestRegions", "true") == "true";
             Dictionary<UUID, int> people = new Dictionary<UUID, int>();
@@ -2311,7 +2312,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // earlier centered title-over-photo treatment (redundant
                 // once the grid name lives here instead).
                 ".site-main,.page{padding:0;margin:0 auto;max-width:none;width:100%;}" +
-                ".welcome-topbar,.welcome-main,.welcome-ads{max-width:1240px;margin:0 auto;padding:0 24px;}" +
+                ".welcome-topbar,.welcome-note,.welcome-main,.welcome-ads{max-width:1240px;margin:0 auto;padding:0 24px;}" +
                 ".welcome-topbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:16px;padding-bottom:12px;}" +
                 ".welcome-brand{display:flex;align-items:center;gap:12px;}" +
                 ".welcome-brand-logo{width:42px;height:42px;flex-shrink:0;display:block;}" +
@@ -2337,6 +2338,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".welcome-list time{display:block;color:var(--muted);font-size:13px;}" +
                 ".welcome-join-cta{display:inline-block;background:var(--dawn);color:var(--dawn-ink);font-weight:700;padding:8px 18px;border-radius:40px;font-size:14px;}" +
                 ".welcome-join-cta:hover{filter:brightness(1.08);color:var(--dawn-ink);text-decoration:none;}" +
+                ".welcome-note .announcements{margin:0 0 14px;}.welcome-note .announcement{margin:0 0 8px;padding:10px 16px;}" +
                 ".welcome-ads{padding-bottom:24px;}.welcome-brand-name a{color:#fff;}" +
                 "@media (max-width:820px){.welcome-main{grid-template-columns:1fr;}}" +
                 "@media (max-width:600px){.welcome-tiles{grid-template-columns:repeat(2,minmax(0,1fr));}.welcome-tile{height:150px;}}" +
@@ -5569,44 +5571,76 @@ namespace OpenSim.Server.Handlers.WebInterface
         // online/offline, special window title/text/color/enabled). Reuses
         // the existing IGridSettingsService/GetSetting pattern already
         // used for GridName/WelcomeMessage rather than a new service.
-        private string RenderAnnouncement()
+        private sealed class Announcement
         {
-            if (GetSetting("AnnouncementEnabled", "false") != "true")
-                return string.Empty;
-
-            string title = GetSetting("AnnouncementTitle", string.Empty);
-            string text = GetSetting("AnnouncementText", string.Empty);
-            if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(text))
-                return string.Empty;
-
-            string color = GetSetting("AnnouncementColor", "#8B5CF6");
-            StringBuilder sb = new StringBuilder();
-            sb.Append("<div class=\"announcement\" style=\"border-left-color:").Append(Html(color)).Append(";\">");
-            if (!string.IsNullOrEmpty(title))
-                sb.Append("<strong>").Append(Html(title)).Append("</strong> ");
-            if (!string.IsNullOrEmpty(text))
-                sb.Append(Html(text));
-            sb.Append("</div>");
-            return sb.ToString();
+            public string Id { get; set; } = string.Empty;
+            public string Title { get; set; } = string.Empty;
+            public string Text { get; set; } = string.Empty;
+            public string Color { get; set; } = string.Empty;
+            public string Link { get; set; } = string.Empty;
+            // UTC; without a start it shows at once, without an end until it is turned off.
+            public DateTime? Start { get; set; }
+            public DateTime? End { get; set; }
+            public bool Important { get; set; }
+            public bool Enabled { get; set; }
         }
 
-        // Features - the last "first-landing" page from this pass, and
-        // deliberately built differently from OpenSim-Grid-Interface's own
-        // features.php, which is driven entirely by PHP constants an
-        // operator sets by hand (OS_VERSION_MAIN, FEATURE_HYPERGRID, etc.) -
-        // essentially a curated claim sheet, not live introspection. This
-        // page does the same for the parts it genuinely CAN introspect live
-        // (Robust's own GridService/UserAccountService/CurrencyService -
-        // same pattern HandleAdminStats already uses), and is honest about
-        // the rest: this connector runs in Robust, a separate process from
-        // any individual region, so it has no channel to ask a region what
-        // script/physics engine it's actually running (confirmed by
-        // checking - those settings live in each region's own OpenSim.ini,
-        // never surfaced to Robust). The platform capability list below is
-        // a curated fact sheet about what this codebase actually has,
-        // informed by this session's own real batches (see PROJECT_LOG.md),
-        // not a live query - same underlying honesty standard as choosing
-        // not to fake ban/kick/message-online-user earlier in this thread.
+        private List<Announcement> LoadAnnouncements()
+        {
+            string json = GetSetting("Announcements", string.Empty);
+            if (json.Length > 0)
+            {
+                try
+                {
+                    return System.Text.Json.JsonSerializer.Deserialize<List<Announcement>>(json, SharedJsonOptions) ?? new List<Announcement>();
+                }
+                catch (Exception e)
+                {
+                    m_log.WarnFormat("[WEBINTERFACE]: Could not parse Announcements setting: {0}", e.Message);
+                    return new List<Announcement>();
+                }
+            }
+
+            // The one announcement from before there could be several.
+            string title = GetSetting("AnnouncementTitle", string.Empty);
+            string text = GetSetting("AnnouncementText", string.Empty);
+            if (title.Length == 0 && text.Length == 0)
+                return new List<Announcement>();
+            return new List<Announcement>
+            {
+                new Announcement
+                {
+                    Id = "first", Title = title, Text = text, Color = GetSetting("AnnouncementColor", "#8B5CF6"),
+                    Enabled = GetSetting("AnnouncementEnabled", "false") == "true"
+                }
+            };
+        }
+
+        private void SaveAnnouncements(List<Announcement> announcements) =>
+                m_GridSettingsService.Set("Announcements", System.Text.Json.JsonSerializer.Serialize(announcements, SharedJsonOptions));
+
+        // Important ones first, then the newest.
+        private static IEnumerable<Announcement> SortAnnouncements(IEnumerable<Announcement> announcements) =>
+                announcements.OrderByDescending(a => a.Important).ThenByDescending(a => a.Start ?? DateTime.MinValue);
+
+        private string RenderAnnouncements(int most = int.MaxValue, bool newWindow = false)
+        {
+            DateTime now = DateTime.UtcNow;
+            StringBuilder sb = new StringBuilder();
+            foreach (Announcement item in SortAnnouncements(LoadAnnouncements())
+                    .Where(a => a.Enabled && (a.Start == null || a.Start <= now) && (a.End == null || a.End > now)).Take(most))
+            {
+                sb.Append("<div class=\"announcement\" style=\"border-left-color:").Append(Html(item.Color)).Append(";\">");
+                if (!string.IsNullOrEmpty(item.Title))
+                    sb.Append("<strong>").Append(Html(item.Title)).Append("</strong> ");
+                sb.Append(Html(item.Text));
+                if (!string.IsNullOrEmpty(item.Link))
+                    sb.Append(" <a href=\"").Append(Html(item.Link)).Append(newWindow ? "\" target=\"_blank\" rel=\"noopener\">" : "\">").Append("Read more</a>");
+                sb.Append("</div>");
+            }
+            return sb.Length == 0 ? string.Empty : "<div class=\"announcements\">" + sb + "</div>";
+        }
+
         private void HandleFeatures(IOSHttpRequest request, IOSHttpResponse response)
         {
             StringBuilder sb = new StringBuilder();
@@ -9039,7 +9073,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             AppendDashboardLink(nav, BasePath + "/admin/settings/identity", "bi-signpost", "ic-purple", "Grid Identity", "Grid name, nickname and welcome message");
             AppendDashboardLink(nav, BasePath + "/admin/settings/home", "bi-house-door", "ic-purple", "Home Page", "Headline, introduction and what you tell Second Life residents");
             AppendDashboardLink(nav, BasePath + "/admin/settings/access", "bi-door-open", "ic-purple", "Grid Access", "Self-registration and the grid-wide login toggle");
-            AppendDashboardLink(nav, BasePath + "/admin/settings/announcement", "bi-megaphone", "ic-purple", "Announcement", "Banner shown on the home page and login splash");
+            AppendDashboardLink(nav, BasePath + "/admin/settings/announcement", "bi-megaphone", "ic-purple", "Announcements", "Notices on the home page and the viewer's login screen");
             AppendDashboardLink(nav, BasePath + "/admin/settings/economy", "bi-cash-coin", "ic-green", "Economy", "Banker avatar, and the free-first-region incentive");
             AppendDashboardLink(nav, BasePath + "/admin/settings/map-tiles", "bi-map", "ic-amber", "Map Tiles", "Clear cached map tiles on Robust's next restart");
             AppendDashboardLink(nav, BasePath + "/admin/settings/gallery", "bi-images", "ic-pink", "Homepage Gallery", "Caption, order and enable the photos of places on the home page");
@@ -9246,38 +9280,87 @@ namespace OpenSim.Server.Handlers.WebInterface
             response.Redirect(BasePath + "/admin/settings/access?message=" + Uri.EscapeDataString("Settings saved."), HttpStatusCode.Redirect);
         }
 
+        // Ready-made notices. Hours: how long it shows when no end is chosen, 0 for no end.
+        private static readonly (string Name, string Title, string Text, string Color, int Hours)[] AnnouncementPresets =
+        {
+            ("Restart tonight", "Grid restart tonight", "The grid will be restarted tonight for updates. Please save your work and expect a short disconnect.", "#FBBF24", 24),
+            ("Region restarts under way", "Regions are restarting", "Regions are restarting one at a time. If yours closes, wait a few minutes and log in again.", "#FBBF24", 6),
+            ("Planned maintenance", "Planned maintenance", "The grid will be unavailable for a short time while we do maintenance.", "#FBBF24", 24),
+            ("Unexpected problem", "We are working on a problem", "Something isn't working as it should. We know about it and are fixing it. Thank you for your patience.", "#EF4444", 12),
+            ("Login problems", "Trouble logging in", "Some people can't log in right now. We are working on it.", "#EF4444", 12),
+            ("Voice problems", "Voice isn't working", "Voice chat isn't working at the moment. Text chat works as usual.", "#EF4444", 12),
+            ("Everything works again", "Everything is working again", "The problem is fixed. Thank you for your patience.", "#22C55E", 24),
+            ("New feature", "Something new", "We have added something new to the grid.", "#8B5CF6", 168),
+            ("New place to visit", "A new place is open", "There is a new place to explore. Come and have a look.", "#5EEAD4", 168),
+            ("Event", "You're invited", "Join us for an event in-world.", "#EC4899", 72),
+            ("Live music or party", "Live music tonight", "Come and dance with us tonight.", "#EC4899", 24),
+            ("Contest", "Join our contest", "A new contest is open to every resident.", "#EC4899", 168),
+            ("Class or tour", "Learn something new", "There is a class for residents. Beginners are welcome.", "#5EEAD4", 72),
+            ("Region sale", "Regions on sale", "Regions in the store are cheaper for a short time.", "#22C55E", 168),
+            ("Holiday greeting", "Happy holidays", "We wish everybody happy holidays. Thank you for being here.", "#22C55E", 168),
+            ("Helpers wanted", "We are looking for helpers", "Would you like to help newcomers find their way? Send us a message through Support.", "#3B82F6", 336),
+            ("Rules changed", "Our rules have changed", "Please read the updated Terms of Service.", "#3B82F6", 336),
+        };
+
         private void HandleAdminSettingsAnnouncement(IOSHttpRequest request, IOSHttpResponse response)
         {
-            if (!RequireAdminSettingsSession(request, response, "Announcement"))
+            if (!RequireAdminSettingsSession(request, response, "Announcements"))
                 return;
 
-            bool announcementEnabled = GetSetting("AnnouncementEnabled", "false") == "true";
-            string announcementTitle = GetSetting("AnnouncementTitle", string.Empty);
-            string announcementText = GetSetting("AnnouncementText", string.Empty);
-            string announcementColor = GetSetting("AnnouncementColor", "#8B5CF6");
+            List<Announcement> announcements = LoadAnnouncements();
+            string editId = request.QueryString.Get("edit");
+            Announcement edited = string.IsNullOrEmpty(editId) ? null : announcements.FirstOrDefault(a => a.Id == editId);
+            Announcement item = edited ?? new Announcement { Enabled = true, Color = "#8B5CF6" };
+            string action = BasePath + "/admin/settings/announcement";
+            DateTime now = DateTime.UtcNow;
 
-            string body = "<h1>Special Announcement</h1>"
-                    + "<p><a href=\"" + BasePath + "/admin/settings\">Back to settings</a></p>"
-                    + SettingsMessageBanner(request)
-                    + "<p class=\"news-meta\">Shown as a banner at the top of the home page and splash screen (welcome.php, the viewer's login panel), above everything else - matches WhiteCore-Dev's welcomescreen_manager.html \"special window\" toggle.</p>"
-                    + "<form method=\"post\" action=\"" + BasePath + "/admin/settings/announcement/save\">"
-                    + "<label><input type=\"checkbox\" name=\"announcement_enabled\" value=\"true\"" + (announcementEnabled ? " checked" : "") + " style=\"width:auto;display:inline\"> Show announcement banner</label><br/>"
-                    + "<label>Common reasons<br/><select id=\"announcementPreset\" onchange=\"applyAnnouncementPreset(this.value)\">"
-                    + "<option value=\"\">-- Choose a preset to fill in the fields below --</option>"
-                    + "<option value=\"maintenance\">Scheduled Maintenance</option>"
-                    + "<option value=\"restart\">Grid Restart Tonight</option>"
-                    + "<option value=\"downtime\">Unexpected Downtime</option>"
-                    + "<option value=\"feature\">New Feature Announcement</option>"
-                    + "<option value=\"event\">Upcoming Grid Event</option>"
-                    + "</select></label><br/>"
-                    + "<label>Title<br/><input type=\"text\" id=\"announcementTitleInput\" name=\"announcement_title\" value=\"" + Html(announcementTitle) + "\"></label><br/>"
-                    + "<label>Text<br/><textarea id=\"announcementTextInput\" name=\"announcement_text\" rows=\"2\">" + Html(announcementText) + "</textarea></label><br/>"
-                    + "<label>Color<br/><input type=\"color\" name=\"announcement_color\" value=\"" + Html(announcementColor) + "\" style=\"width:auto\"></label><br/>"
-                    + "<button type=\"submit\">Save</button>"
-                    + "</form>"
-                    + AnnouncementPresetScript;
+            string Time(DateTime? time) => time == null ? string.Empty
+                    : "<time datetime=\"" + time.Value.ToString("yyyy-MM-ddTHH:mm:ss") + "Z\">" + time.Value.ToString("MMM d, h:mm tt") + " UTC</time>";
+            string TimeField(string name, string label, DateTime? time) => "<label>" + label + "<br/><input type=\"datetime-local\" data-utc=\"" + name + "\"></label>"
+                    + "<input type=\"hidden\" name=\"" + name + "\" value=\"" + (time == null ? string.Empty : time.Value.ToString("yyyy-MM-ddTHH:mm") + "Z") + "\"><br/>";
 
-            WritePage(request, response, PageTitle("Announcement"), body);
+            StringBuilder sb = new StringBuilder("<h1>Announcements</h1>");
+            sb.Append("<p><a href=\"").Append(BasePath).Append("/admin/settings\">Back to settings</a></p>").Append(SettingsMessageBanner(request))
+              .Append("<p class=\"news-meta\">Notices at the top of the home page and the viewer's login screen. The home page shows all of them, the login screen the first two. ")
+              .Append("Important ones come first, then the newest.</p>");
+
+            if (announcements.Count > 0)
+            {
+                sb.Append("<table><thead><tr><th>Announcement</th><th>Now</th><th>From</th><th>Until</th><th></th></tr></thead><tbody>");
+                foreach (Announcement a in SortAnnouncements(announcements))
+                {
+                    string state = !a.Enabled ? "Off" : a.End != null && a.End <= now ? "Ended" : a.Start != null && a.Start > now ? "Starts later" : "Showing";
+                    sb.Append("<tr><td><span style=\"border-left:4px solid ").Append(Html(a.Color)).Append(";padding-left:8px\"><strong>").Append(Html(a.Title)).Append("</strong></span>")
+                      .Append(a.Important ? " (important)" : string.Empty).Append("<br/>").Append(Html(TruncateText(a.Text, 120))).Append("</td><td>").Append(state)
+                      .Append("</td><td>").Append(Time(a.Start)).Append("</td><td>").Append(a.End == null ? "Until turned off" : Time(a.End))
+                      .Append("</td><td><a href=\"").Append(action).Append("?edit=").Append(Html(Uri.EscapeDataString(a.Id))).Append("#edit\">Change</a>")
+                      .Append("<form method=\"post\" action=\"").Append(action).Append("/save\" onsubmit=\"return confirm('Delete this announcement?')\"><input type=\"hidden\" name=\"id\" value=\"")
+                      .Append(Html(a.Id)).Append("\"><button type=\"submit\" name=\"delete\" value=\"true\">Delete</button></form></td></tr>");
+                }
+                sb.Append("</tbody></table>");
+            }
+
+            sb.Append("<h2 id=\"edit\">").Append(edited == null ? "Add an announcement" : "Change this announcement").Append("</h2>")
+              .Append("<form method=\"post\" action=\"").Append(action).Append("/save\" id=\"announcementForm\"><input type=\"hidden\" name=\"id\" value=\"").Append(Html(item.Id)).Append("\">")
+              .Append("<label>Start from a ready-made one<br/><select id=\"announcementPreset\"><option value=\"\">Write my own</option>");
+            foreach ((string name, string title, string text, string color, int hours) in AnnouncementPresets)
+                sb.Append("<option data-title=\"").Append(Html(title)).Append("\" data-text=\"").Append(Html(text)).Append("\" data-color=\"").Append(color)
+                  .Append("\" data-hours=\"").Append(hours).Append("\" value=\"").Append(Html(name)).Append("\">").Append(Html(name)).Append("</option>");
+            sb.Append("</select></label><br/>")
+              .Append("<label>Title<br/><input type=\"text\" name=\"title\" maxlength=\"100\" value=\"").Append(Html(item.Title)).Append("\"></label><br/>")
+              .Append("<label>Text<br/><textarea name=\"text\" rows=\"3\">").Append(Html(item.Text)).Append("</textarea></label><br/>")
+              .Append("<label>Link for \"Read more\" (optional), such as /events or a full web address<br/><input type=\"text\" name=\"link\" value=\"").Append(Html(item.Link)).Append("\"></label><br/>")
+              .Append(TimeField("start", "Show from, in your own time. Leave empty to show it now", item.Start))
+              .Append(TimeField("end", "Show until, in your own time. Leave empty to show it until you turn it off", item.End))
+              .Append("<label>Color<br/><input type=\"color\" name=\"color\" value=\"").Append(Html(item.Color)).Append("\" style=\"width:auto\"></label><br/>")
+              .Append("<label><input type=\"checkbox\" name=\"important\" value=\"true\"").Append(item.Important ? " checked" : string.Empty).Append(" style=\"width:auto;display:inline\"> Important, show it first</label><br/>")
+              .Append("<label><input type=\"checkbox\" name=\"enabled\" value=\"true\"").Append(item.Enabled ? " checked" : string.Empty).Append(" style=\"width:auto;display:inline\"> On</label><br/>")
+              .Append("<button type=\"submit\">").Append(edited == null ? "Add" : "Save").Append("</button>");
+            if (edited != null)
+                sb.Append(" <a href=\"").Append(action).Append("\">Cancel</a>");
+            sb.Append("</form>").Append(AnnouncementFormScript).Append(LocalTimeScript);
+
+            WritePage(request, response, PageTitle("Announcements"), sb.ToString());
         }
 
         private void HandleAdminSettingsAnnouncementSave(IOSHttpRequest request, IOSHttpResponse response)
@@ -9289,19 +9372,60 @@ namespace OpenSim.Server.Handlers.WebInterface
                 return;
             }
 
+            void Done(string message) => response.Redirect(BasePath + "/admin/settings/announcement?message=" + Uri.EscapeDataString(message), HttpStatusCode.Redirect);
+            DateTime? ReadTime(string value) => DateTime.TryParse(value, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime time) ? time : null;
+
             Dictionary<string, string> form = ReadForm(request);
-            bool announcementEnabled = FormValue(form, "announcement_enabled") == "true";
-            string announcementTitle = FormValue(form, "announcement_title").Trim();
-            string announcementText = FormValue(form, "announcement_text");
-            string announcementColor = FormValue(form, "announcement_color");
+            List<Announcement> announcements = LoadAnnouncements();
+            string id = FormValue(form, "id");
+            int index = id.Length == 0 ? -1 : announcements.FindIndex(a => a.Id == id);
+            if (id.Length > 0 && index < 0)
+            {
+                Done("That announcement is no longer there.");
+                return;
+            }
 
-            m_GridSettingsService.Set("AnnouncementEnabled", announcementEnabled ? "true" : "false");
-            m_GridSettingsService.Set("AnnouncementTitle", announcementTitle);
-            m_GridSettingsService.Set("AnnouncementText", announcementText);
-            if (!string.IsNullOrEmpty(announcementColor))
-                m_GridSettingsService.Set("AnnouncementColor", announcementColor);
+            if (FormValue(form, "delete") == "true")
+            {
+                if (index >= 0)
+                {
+                    announcements.RemoveAt(index);
+                    SaveAnnouncements(announcements);
+                }
+                Done("Announcement deleted.");
+                return;
+            }
 
-            response.Redirect(BasePath + "/admin/settings/announcement?message=" + Uri.EscapeDataString("Settings saved."), HttpStatusCode.Redirect);
+            Announcement item = new Announcement
+            {
+                Id = index >= 0 ? id : Guid.NewGuid().ToString("N"),
+                Title = FormValue(form, "title").Trim(),
+                Text = FormValue(form, "text").Trim(),
+                Link = FormValue(form, "link").Trim(),
+                Color = Regex.IsMatch(FormValue(form, "color"), "^#[0-9a-fA-F]{6}$") ? FormValue(form, "color") : "#8B5CF6",
+                Start = ReadTime(FormValue(form, "start")),
+                End = ReadTime(FormValue(form, "end")),
+                Important = FormValue(form, "important") == "true",
+                Enabled = FormValue(form, "enabled") == "true",
+            };
+            bool goodLink = item.Link.Length == 0 || (item.Link[0] == '/' && !item.Link.StartsWith("//", StringComparison.Ordinal) && !item.Link.Contains('\\'))
+                    || item.Link.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || item.Link.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+            if (item.Title.Length == 0 && item.Text.Length == 0)
+                Done("Not saved: write a title or a text first.");
+            else if (!goodLink)
+                Done("Not saved: the link has to start with / or https://.");
+            else if (item.Start != null && item.End != null && item.End <= item.Start)
+                Done("Not saved: it has to end after it starts.");
+            else
+            {
+                if (index >= 0)
+                    announcements[index] = item;
+                else
+                    announcements.Add(item);
+                SaveAnnouncements(announcements);
+                Done("Announcement saved.");
+            }
         }
 
         private void HandleAdminSettingsEconomy(IOSHttpRequest request, IOSHttpResponse response)
@@ -9579,23 +9703,21 @@ namespace OpenSim.Server.Handlers.WebInterface
 
         // Client-side only - just pre-fills the two text fields below so an
         // admin doesn't have to type common notices from scratch each time.
-        // Nothing here is stored; the preset picker itself has no server-side
-        // state, only the resulting title/text (saved like any other field).
-        private const string AnnouncementPresetScript =
-                "<script>" +
-                "var announcementPresets={" +
-                "maintenance:{title:'Scheduled Maintenance',text:'The grid will be briefly unavailable for scheduled maintenance. We expect this to take about 30 minutes.'}," +
-                "restart:{title:'Grid Restart Tonight',text:'The grid will be restarted tonight for updates. Please save your work and expect a brief disconnect.'}," +
-                "downtime:{title:'Unexpected Downtime',text:'We are aware of an issue affecting the grid and are working to resolve it. Thank you for your patience.'}," +
-                "feature:{title:'New Feature Announcement',text:'We just added a new feature to the grid! Check the Features page for details.'}," +
-                "event:{title:'Upcoming Grid Event',text:'Join us for an upcoming grid event - see the Events page for the full schedule.'}" +
-                "};" +
-                "function applyAnnouncementPreset(key){" +
-                "if(!key||!announcementPresets[key])return;" +
-                "document.getElementById('announcementTitleInput').value=announcementPresets[key].title;" +
-                "document.getElementById('announcementTextInput').value=announcementPresets[key].text;" +
-                "}" +
-                "</script>";
+        // Fills the form from a ready-made notice, and shows the times (kept in UTC) in the admin's own time.
+        private const string AnnouncementFormScript =
+                "<script>(function(){var f=document.getElementById('announcementForm');" +
+                "function two(n){return (n<10?'0':'')+n;}" +
+                "function local(d){return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())+'T'+two(d.getHours())+':'+two(d.getMinutes());}" +
+                "f.querySelectorAll('[data-utc]').forEach(function(i){var h=f.elements[i.getAttribute('data-utc')];" +
+                "if(h.value)i.value=local(new Date(h.value));" +
+                "i.addEventListener('change',function(){h.value=i.value?new Date(i.value).toISOString():'';});});" +
+                "document.getElementById('announcementPreset').addEventListener('change',function(){" +
+                "var o=this.options[this.selectedIndex];if(!o.value)return;" +
+                "f.elements['title'].value=o.getAttribute('data-title');f.elements['text'].value=o.getAttribute('data-text');" +
+                "f.elements['color'].value=o.getAttribute('data-color').toLowerCase();" +
+                "var i=f.querySelector('[data-utc=end]'),from=f.querySelector('[data-utc=start]').value;" +
+                "i.value=local(new Date((from?new Date(from):new Date()).getTime()+o.getAttribute('data-hours')*3600000));" +
+                "i.dispatchEvent(new Event('change'));});})();</script>";
 
         // Web-based region console (task #26) - see WebConsoleModule.cs
         // (region-side) for the actual command-execution/output-capture
@@ -20830,7 +20952,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".success{background:rgba(74,222,128,.12);color:var(--success);border-left:3px solid var(--success);" +
                 "padding:12px 14px;border-radius:8px;font-size:16px;margin:0 0 16px;}" +
                 ".announcement{background:var(--input-bg);border-left:4px solid var(--accent);" +
-                "padding:16px 20px;border-radius:8px;font-size:17px;margin:0 0 34px;}" +
+                "padding:16px 20px;border-radius:8px;font-size:17px;margin:0 0 10px;}.announcements{margin:0 0 34px;}" +
                 ".news-item{padding:16px 0;border-top:1px solid var(--border);}" +
                 ".news-item:first-of-type{border-top:none;padding-top:0;}" +
                 ".news-item h3{margin-bottom:4px;}" +

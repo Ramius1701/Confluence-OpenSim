@@ -30834,3 +30834,10 @@ empty-password check (owner OK needed).
   "New here? Start here"; it could drop off the list when nobody was there.
 - Inside a viewer every page is now only that page: no header, menu or footer. The rule sits in `WritePage`, so new pages
   follow it. Viewers are also recognised by the "SecondLife/" they all send, not only by name.
+- 627bc4553d (Build 946) is deployed; it needs a Robust restart. Next batch, on the private test copy:
+  - Announcements are a list now (Admin > Grid Settings > Announcements), after the PHP site's admin page: each has a
+    title, text, color, optional link, start and end, "important" and on/off. 17 ready-made notices, most with an end
+    time filled in, so a "tonight" notice stops by itself. Times are entered in the admin's own time and kept in UTC.
+  - The home page shows all of them, the login screen the first two (important first, then newest), in the same column as
+    the rest of that page; it used to run across the whole window.
+  - Stored as JSON in the `Announcements` grid setting. The single announcement from before is carried over.
