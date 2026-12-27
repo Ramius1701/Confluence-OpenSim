@@ -51,14 +51,31 @@ alongside the existing support-ticket system.
   free-first-region offer (see Store below), places to go (the photos
   enabled in the Homepage Gallery, plus up to 5 busy regions —
   admin-togglable, since live avatar locations are a privacy
-  tradeoff), three steps to get in, a "Coming from Second Life?" table
-  (the region price comes from the store), testimonials, news, events,
-  classifieds and the Hypergrid address. Headline, introduction and
-  extra lines for that table are edited in Grid Settings > Home Page.
+  tradeoff), three steps to get in, testimonials, news, events,
+  classifieds and the Hypergrid address. Headline and introduction are
+  edited in Grid Settings > Home Page.
   Testimonials are self-service at `/testimonial` and admin-approved;
   an edit returns a quote to unpublished. The staff list ("Grid Team")
   is on the About page. All of it is empty or neutral until a grid
   owner fills it in; no specific identity is baked in.
+- "What brings you here?" (`/start`): a page each for somebody new to
+  virtual worlds, somebody leaving Second Life (what OpenSim is, what
+  stays the same, what can't come along) and somebody who already uses
+  OpenSim (Hypergrid address, region sizes and prices from the store,
+  what runs here, backups). What a grid charges or promises is added by
+  its owner as "Title | text" lines in Grid Settings > Home Page.
+- Place pages: `/region` shows a region's photo, description, teleport
+  button, who is there and its parcels. The Homepage Gallery sets which
+  region a photo shows; without one the world map picture is used.
+  Destinations uses the same pictures, open places first.
+- Public News (`/news`) and Events (`/events`) pages; event times are
+  shown in the reader's own time zone.
+- Get a Viewer adds the grid to Firestorm with one click (its
+  `gridmanager/addgrid` command), with the steps by hand beside it. Help
+  starts with "Your first ten minutes", and the dashboard shows a new
+  resident what to do next until their first visit in-world.
+- Pages carry a description and picture for search engines and shared
+  links.
 - One look on every page: the same header photo, colors and buttons on
   public pages, resident and admin pages, and the viewer's login screen.
   Drop `hero.jpg` (about 2000 pixels wide) next to `logo.*` in the

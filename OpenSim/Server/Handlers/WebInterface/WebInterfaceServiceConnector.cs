@@ -511,7 +511,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             // route and its sub-paths (e.g. /admin and /admin/users) resolve.
             string[] topLevelRoutes =
             {
-                "/dashboard", "/login", "/viewer-signin", "/register", "/viewers", "/destinations", "/worldmap", "/region", "/gridstatus", "/economy", "/features",
+                "/dashboard", "/login", "/viewer-signin", "/register", "/viewers", "/destinations", "/worldmap", "/region", "/news", "/events", "/start", "/gridstatus", "/economy", "/features",
                 "/support", "/search", "/landsearch", "/admin", "/profile", "/friends",
                 "/change-password", "/change-email", "/transactions", "/myclassifieds",
                 "/myevents", "/forgot-password", "/reset-password", "/logout",
@@ -914,6 +914,24 @@ namespace OpenSim.Server.Handlers.WebInterface
                         break;
                     case BasePath + "/region":
                         HandleRegionProfile(request, response);
+                        break;
+                    case BasePath + "/start/new":
+                        HandleStartNew(request, response);
+                        break;
+                    case BasePath + "/start/second-life":
+                        HandleStartSecondLife(request, response);
+                        break;
+                    case BasePath + "/start/opensim":
+                        HandleStartOpenSim(request, response);
+                        break;
+                    case BasePath + "/start":
+                        WritePage(request, response, PageTitle("Start here"), "<h1>Start here</h1>" + RenderStartPaths());
+                        break;
+                    case BasePath + "/news":
+                        HandleNews(request, response);
+                        break;
+                    case BasePath + "/events":
+                        HandleEvents(request, response);
                         break;
                     case BasePath + "/gridstatus":
                         HandleGridStatus(request, response);
@@ -1649,7 +1667,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             else if (allowRegistration)
                 hero.Append("<a class=\"cta-primary\" href=\"").Append(BasePath).Append("/register\">Create a free account</a>");
             if (showSecondLife)
-                hero.Append("<a class=\"cta-secondary\" href=\"#second-life\">I'm coming from Second Life</a>");
+                hero.Append("<a class=\"cta-secondary\" href=\"").Append(BasePath).Append("/start/second-life\">I'm coming from Second Life</a>");
             hero.Append("</div>");
             if (regions.Count > 0)
             {
@@ -1678,6 +1696,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                   .Append(" <a href=\"").Append(BasePath).Append("/store\">Claim yours</a></p></div>");
             }
 
+            sb.Append(RenderStartPaths());
+
             // With four photos or more, the last one goes beside the newcomers' section instead of among the places.
             List<GalleryEntry> photos = EnabledGalleryEntries();
             GalleryEntry aside = photos.Count > 3 ? photos[photos.Count - 1] : null;
@@ -1703,8 +1723,6 @@ namespace OpenSim.Server.Handlers.WebInterface
                   .Append(BasePath).Append("/help\">help is here</a>.</li></ol><a class=\"cta-primary\" href=\"")
                   .Append(BasePath).Append("/register\">Create a free account</a></section>");
 
-            if (showSecondLife)
-                sb.Append(RenderHomeSecondLife());
 
             sb.Append(RenderTestimonials());
 
@@ -1760,8 +1778,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 {
                     if (i > 0)
                         sb.Append(i == busiest.Count - 1 ? " and " : ", ");
-                    sb.Append("<a href=\"").Append(Html("secondlife:///app/teleport/" + Uri.EscapeDataString(busiest[i].Region.RegionName) + "/128/128/25"))
-                      .Append("\">").Append(Html(busiest[i].Region.RegionName)).Append("</a>");
+                    sb.Append("<a href=\"").Append(RegionPageUrl(busiest[i].Region)).Append("\">").Append(Html(busiest[i].Region.RegionName)).Append("</a>");
                 }
                 sb.Append(" right now. ");
             }
@@ -1772,7 +1789,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                 sb.Append("<div class=\"places\">");
                 foreach (GalleryEntry photo in photos.Take(HomePlacesCount))
                 {
-                    sb.Append("<a class=\"place\" href=\"").Append(BasePath).Append("/destinations\"><img src=\"").Append(GalleryPhotoUrl(photo))
+                    GridRegion shown = string.IsNullOrEmpty(photo.Region) ? null : m_GridService?.GetRegionByName(UUID.Zero, photo.Region);
+                    sb.Append("<a class=\"place\" href=\"").Append(shown != null ? RegionPageUrl(shown) : BasePath + "/destinations").Append("\"><img src=\"").Append(GalleryPhotoUrl(photo))
                       .Append("\" alt=\"").Append(string.IsNullOrEmpty(photo.Caption) ? "A place in-world" : string.Empty).Append("\" loading=\"lazy\">");
                     if (!string.IsNullOrEmpty(photo.Caption))
                         sb.Append("<span>").Append(Html(photo.Caption)).Append("</span>");
@@ -1783,44 +1801,162 @@ namespace OpenSim.Server.Handlers.WebInterface
             return sb.Append("</section>").ToString();
         }
 
-        // What somebody leaving Second Life asks first. The rows here are true of any grid on this software; what a grid
-        // charges or gives (uploads, an allowance) is the owner's to state, one "Title | text" line each in
-        // Admin > Grid Settings > Home Page, because region settings are not visible from here.
-        private string RenderHomeSecondLife()
+        // Visitors come with different questions, so each kind gets its own page: somebody new to virtual worlds, somebody
+        // leaving Second Life (who may never have heard of OpenSim), and somebody looking for a better OpenSim grid.
+        // What the pages say is true of any grid on this software or read from this grid's services. What a grid charges,
+        // allows or promises is the owner's to state, one "Title | text" line each in Admin > Grid Settings > Home Page.
+        private string RenderStartPaths()
         {
-            StringBuilder sb = new StringBuilder("<section class=\"home-section\" id=\"second-life\"><h2>Coming from Second Life?</h2>");
-            sb.Append("<p class=\"tagline-lead\">Most of what you know still works here. This is what stays the same, and what you'll leave behind.</p>");
-            sb.Append("<table class=\"facts\"><tbody>");
-            AppendFact(sb, "Your viewer", "Firestorm works here too. You need its OpenSim build. <a href=\"" + BasePath + "/viewers\">Get it and add our grid</a>");
-            AppendFact(sb, "Building and scripting", "Prims, mesh and LSL scripts, as you're used to.");
+            StringBuilder sb = new StringBuilder("<section class=\"home-section\" id=\"start\"><h2>What brings you here?</h2><div class=\"start-paths\">");
+            AppendStartPath(sb, "new", "I'm new to all this", "What a virtual world is, what you can do in one, and what you need.");
+            if (GetSetting("HomeSecondLife", "true") == "true")
+                AppendStartPath(sb, "second-life", "I'm coming from Second Life", "What OpenSim is, what stays the same, what you can bring, and what it costs.");
+            AppendStartPath(sb, "opensim", "I already use OpenSim", "Land and prices, Hypergrid, scripts and voice, and how to look around before you move.");
+            return sb.Append("</div></section>").ToString();
+        }
 
-            foreach (string line in GetSetting("HomeSecondLifeFacts", string.Empty).Split('\n'))
+        private static void AppendStartPath(StringBuilder sb, string page, string title, string text)
+        {
+            sb.Append("<a href=\"").Append(BasePath).Append("/start/").Append(page).Append("\"><strong>").Append(title).Append("</strong><span>")
+              .Append(text).Append("</span></a>");
+        }
+
+        private void HandleStartNew(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            string gridName = Html(GetSetting("GridName", m_gridName));
+            StringBuilder sb = new StringBuilder("<h1>New to virtual worlds</h1><p class=\"tagline-lead\">A virtual world is a 3D place on the internet. ")
+              .Append("You move through it as an avatar, and the people you meet are real people at their own computers.</p>");
+            sb.Append("<table class=\"facts\"><tbody>");
+            AppendFact(sb, "Is it a game?", "Not really. There are no levels, no score and nothing you have to do. You can chat, explore, dress up, build, or just sit somewhere nice.");
+            AppendFact(sb, "Who made all this?", "The people here. Nearly every building, tree and piece of clothing was made by a resident, and you can learn to make things too.");
+            AppendFact(sb, "What does it cost?", "An account is free, and you can look around for as long as you like. You only pay if you want extras, such as land of your own.");
+            AppendFact(sb, "What do I need?", "A Windows, Mac or Linux computer and a free program called a viewer. A computer that plays 3D games is best, though the viewer's graphics can be turned down. A phone is not enough for the full experience.");
+            AppendFact(sb, "Do I have to talk?", "No. Most people type. You can use voice if you have a microphone, and it is fine to only watch.");
+            AppendFact(sb, "Will people know who I am?", "They see the name you choose at sign-up. Pick a made-up one if you like, and only tell people what you want them to know.");
+            AppendFact(sb, "What if somebody bothers me?", "You can block anybody, teleport away, and report them to the staff. Our <a href=\"" + BasePath + "/support\">support page</a> reaches us directly.");
+            sb.Append("</tbody></table>");
+            AppendStartEnd(sb, request, "Ready to try " + gridName + "?", "Sign-up takes a minute. After that we show you which viewer to get and how to move around.");
+            WritePage(request, response, PageTitle("New to virtual worlds"), sb.ToString());
+        }
+
+        private void HandleStartSecondLife(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            string gridName = Html(GetSetting("GridName", m_gridName));
+            StringBuilder sb = new StringBuilder("<h1>Coming from Second Life</h1><p class=\"tagline-lead\">You already know how to walk, build and shop in a world like this. ")
+              .Append("Here is what is the same, what is different, and what you would leave behind.</p>");
+
+            sb.Append("<section class=\"home-section\"><h2>What is OpenSim?</h2><p>OpenSimulator, or OpenSim, is free software that works much like Second Life. ")
+              .Append("Anybody can run a world with it, so there are many of them, and each one is called a grid. ").Append(gridName)
+              .Append(" is one of those grids. Linden Lab does not run it, so you need a separate account here.</p>")
+              .Append("<p>Many grids are joined by the Hypergrid. With one account you can teleport from one grid to another, as you would between regions.</p></section>");
+
+            sb.Append("<section class=\"home-section\"><h2>What you will recognize</h2><table class=\"facts\"><tbody>");
+            AppendFact(sb, "Your viewer", "Firestorm works here too. You need the version made for OpenSim. <a href=\"" + BasePath + "/viewers\">Get it and add our grid</a>");
+            AppendFact(sb, "Building", "Prims, mesh, sculpts, animations and the same build tools.");
+            AppendFact(sb, "Scripting", "LSL works, and most scripts run as they are. OpenSim adds functions of its own, called OSSL.");
+            AppendFact(sb, "Everything else", "Groups, friends, profiles, parcels, estates, landmarks and teleports work the way you know them.");
+            sb.Append("</tbody></table></section>");
+
+            sb.Append("<section class=\"home-section\"><h2>What is different</h2><table class=\"facts\"><tbody>");
+            AppendFact(sb, "How many people", "Far fewer. Second Life has tens of thousands of people online at once, and an OpenSim grid is more like a village. Some hours are quiet, but you get to know your neighbors.");
+            AppendFact(sb, "Your inventory", "It stays in Second Life. Creators there sell you the right to use an item in Second Life, not to copy it elsewhere. Things you made entirely yourself can be exported and uploaded here.");
+            AppendFact(sb, "Money", "We use " + Html(m_currencySymbol) + ", which is not connected to the Linden Dollar. You can't move a balance between the two.");
+            AppendCheapestRegion(sb);
+            AppendOwnerFacts(sb, "HomeSecondLifeFacts");
+            sb.Append("</tbody></table></section>");
+
+            sb.Append("<section class=\"home-section\"><h2>You don't have to choose</h2><p>Keep your Second Life account and your land while you look around here. ")
+              .Append("Make a free account, stay for an evening, and see whether you like the place and the people.</p></section>");
+            AppendStartEnd(sb, request, "Come and look around", "If you can, use the same name you have in Second Life, so your friends can find you.");
+            sb.Append("<p class=\"news-meta\">Second Life is a trademark of Linden Research, Inc. ").Append(gridName).Append(" is not affiliated with Linden Research.</p>");
+            WritePage(request, response, PageTitle("Coming from Second Life"), sb.ToString());
+        }
+
+        private void HandleStartOpenSim(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            string gridName = Html(GetSetting("GridName", m_gridName));
+            StringBuilder sb = new StringBuilder("<h1>Looking for a new home grid</h1><p class=\"tagline-lead\">You know OpenSim, so here are the facts. ")
+              .Append("Visit first with the avatar you have, and move only if you like it.</p>");
+
+            string address = string.IsNullOrEmpty(m_publicGatekeeper) ? m_publicBaseUrl : m_publicGatekeeper;
+            if (!string.IsNullOrEmpty(address))
+                sb.Append("<div class=\"content-card\"><h2>Visit over the Hypergrid</h2><p>Paste this address into your world map's search box:</p>")
+                  .Append("<form onsubmit=\"return false;\"><label>Hypergrid address<br/><input type=\"text\" value=\"").Append(Html(address))
+                  .Append("\" readonly onclick=\"this.select()\"></label></form><p>See <a href=\"").Append(BasePath).Append("/destinations\">where to go</a> once you are here.</p></div>");
+
+            sb.Append(RenderRegionOffers());
+
+            sb.Append("<section class=\"home-section\"><h2>What runs here</h2><table class=\"facts\"><tbody>");
+            AppendFact(sb, "Software", "OpenSimulator, Confluence build " + Html(global::OpenSim.VersionInfo.DisplayVersionNumber) + ". The source is public. <a href=\"" + BasePath + "/features\">Full technical details</a>");
+            AppendFact(sb, "Scripts", "LSL and OSSL, with many of Second Life's newer functions added.");
+            AppendFact(sb, "Content", "Mesh, PBR materials, bakes on mesh and EEP environments. What you see also depends on your viewer.");
+            AppendFact(sb, "Regions", "Standard sizes and larger varregions. You can restart your own regions from this website.");
+            AppendFact(sb, "Backups", "Start an OAR of your region or an IAR of your inventory from your account pages. The file is saved on our server, so <a href=\"" + BasePath + "/support\">ask us</a> if you want a copy.");
+            AppendFact(sb, "Uptime", "See for yourself on the <a href=\"" + BasePath + "/gridstatus\">status page</a>.");
+            AppendOwnerFacts(sb, "HomeOpenSimFacts");
+            sb.Append("</tbody></table></section>");
+
+            sb.Append("<section class=\"home-section\"><h2>Bringing your things</h2><p>Teleport here with the items in your Hypergrid suitcase, as far as your grid and their permissions allow. ")
+              .Append("If you have an IAR or OAR of your own work, <a href=\"").Append(BasePath).Append("/support\">talk to us</a> before you move. ")
+              .Append("Please only bring content you have the right to use.</p></section>");
+            AppendStartEnd(sb, request, "Make " + gridName + " your home", "An account is free, and you can still travel to other grids with it.");
+            WritePage(request, response, PageTitle("Looking for a new home grid"), sb.ToString());
+        }
+
+        private void AppendStartEnd(StringBuilder sb, IOSHttpRequest request, string title, string text)
+        {
+            sb.Append("<section class=\"home-steps\"><h2>").Append(title).Append("</h2><p>").Append(text).Append("</p><p>");
+            if (GetSession(request) == null && GetSetting("AllowRegistration", "true") == "true")
+                sb.Append("<a class=\"cta-primary\" href=\"").Append(BasePath).Append("/register\">Create a free account</a> ");
+            sb.Append("<a class=\"cta-secondary\" href=\"").Append(BasePath).Append("/support\">Ask a question</a></p></section>");
+        }
+
+        private void AppendOwnerFacts(StringBuilder sb, string setting)
+        {
+            foreach (string line in GetSetting(setting, string.Empty).Split('\n'))
             {
                 int bar = line.IndexOf('|');
                 if (bar > 0 && line.Substring(bar + 1).Trim().Length > 0)
                     AppendFact(sb, Html(line.Substring(0, bar).Trim()), Html(line.Substring(bar + 1).Trim()));
             }
+        }
 
-            StoreCatalogItem cheapest = null;
+        private List<StoreCatalogItem> RegionOffers()
+        {
             try
             {
-                cheapest = m_StoreService?.GetActiveCatalogItems()
-                        .Where(i => i.ItemType == "RegionOrder" && i.PriceConfluence > 0)
-                        .OrderBy(i => i.PriceConfluence).FirstOrDefault();
+                return (m_StoreService?.GetActiveCatalogItems() ?? new List<StoreCatalogItem>())
+                        .Where(i => i.ItemType == "RegionOrder" && i.PriceConfluence > 0).OrderBy(i => i.PriceConfluence).ToList();
             }
             catch (Exception e)
             {
-                m_log.WarnFormat("[WEBINTERFACE]: Could not read the store for the home page: {0}", e.Message);
+                m_log.WarnFormat("[WEBINTERFACE]: Could not read the store's regions: {0}", e.Message);
+                return new List<StoreCatalogItem>();
             }
+        }
+
+        private void AppendCheapestRegion(StringBuilder sb)
+        {
+            StoreCatalogItem cheapest = RegionOffers().FirstOrDefault();
             if (cheapest != null)
                 AppendFact(sb, "Your own region", "From " + Html(m_currencySymbol) + " " + cheapest.PriceConfluence.ToString("N0")
                         + (cheapest.DurationDays > 0 ? " for " + cheapest.DurationDays + " days" : string.Empty)
                         + ". You order it in the store and it is set up for you. <a href=\"" + BasePath + "/store\">See regions and prices</a>");
+        }
 
-            AppendFact(sb, "Your inventory", "It stays in Second Life, and so does your account. Things you made entirely yourself can be exported and uploaded here.");
-            sb.Append("</tbody></table><p class=\"news-meta\">Second Life is a trademark of Linden Research, Inc. ")
-              .Append(Html(GetSetting("GridName", m_gridName))).Append(" is not affiliated with Linden Research.</p></section>");
-            return sb.ToString();
+        private string RenderRegionOffers()
+        {
+            List<StoreCatalogItem> offers = RegionOffers();
+            if (offers.Count == 0)
+                return string.Empty;
+
+            StringBuilder sb = new StringBuilder("<section class=\"home-section\"><h2>Regions and prices</h2><div class=\"table-scroll\"><table><tr><th>Region</th><th>Size</th><th>Prims</th><th>People</th><th>Price</th></tr>");
+            foreach (StoreCatalogItem offer in offers)
+                sb.Append("<tr><td>").Append(Html(offer.Name)).Append("</td><td>").Append(offer.RegionSizeX).Append(" x ").Append(offer.RegionSizeY)
+                  .Append(" m</td><td>").Append(offer.PrimAmount > 0 ? offer.PrimAmount.ToString("N0") : "-").Append("</td><td>")
+                  .Append(offer.MaxAgentsAmount > 0 ? offer.MaxAgentsAmount.ToString("N0") : "-").Append("</td><td>").Append(Html(m_currencySymbol)).Append(' ')
+                  .Append(offer.PriceConfluence.ToString("N0")).Append(offer.DurationDays > 0 ? " for " + offer.DurationDays + " days" : string.Empty).Append("</td></tr>");
+            return sb.Append("</table></div><p><a href=\"").Append(BasePath).Append("/store\">Open the store</a></p></section>").ToString();
         }
 
         // Both arguments are HTML.
@@ -1939,31 +2075,34 @@ namespace OpenSim.Server.Handlers.WebInterface
 
             sb.Append("<div class=\"welcome-stack\">");
 
-            string classifieds = RenderFeaturedClassifieds(6);
-            string economy = RenderEconomyStats();
-            if (!string.IsNullOrEmpty(classifieds) || !string.IsNullOrEmpty(economy))
+            bool showPeople = GetSetting("ShowBusiestRegions", "true") == "true";
+            Dictionary<UUID, int> people = new Dictionary<UUID, int>();
+            if (showPeople && m_GridUserService != null)
             {
-                sb.Append("<div class=\"welcome-2col\">");
-                if (!string.IsNullOrEmpty(classifieds))
-                    sb.Append("<div class=\"welcome-box welcome-box-wide\">").Append(classifieds).Append("</div>");
-                if (!string.IsNullOrEmpty(economy))
-                    sb.Append("<div class=\"welcome-box\">").Append(economy).Append("</div>");
-                sb.Append("</div>");
+                foreach (GridUserInfo user in m_GridUserService.GetOnlineUsers(new HashSet<string>(regions.Select(region => region.RegionID.ToString()))))
+                    people[user.LastRegionID] = people.TryGetValue(user.LastRegionID, out int here) ? here + 1 : 1;
             }
+            List<GridRegion> liveliest = regions.OrderByDescending(region => people.TryGetValue(region.RegionID, out int here) ? here : 0)
+                    .ThenBy(region => region.RegionName, StringComparer.OrdinalIgnoreCase).Take(8).ToList();
 
             string events = RenderUpcomingEvents(6);
-            if (!string.IsNullOrEmpty(events))
-                sb.Append("<div class=\"welcome-box\">").Append(events).Append("</div>");
+            string regionList = RenderRegionListCompact(liveliest, people, IsViewerRequest(request, response));
+            if (regionList.Length > 0 && regions.Count > liveliest.Count)
+                regionList += "<p class=\"welcome-more-link\"><a href=\"" + BasePath + "/worldmap\">View all " + regions.Count + " regions</a></p>";
+            string classifieds = RenderFeaturedClassifieds(6);
 
-            string regionList = RenderRegionListCompact(regions.Take(8).ToList(), IsViewerRequest(request, response));
-            if (!string.IsNullOrEmpty(regionList))
+            // Where to go and what is on, then the residents' ads; the money figures close the page.
+            sb.Append("<div class=\"welcome-2col\">");
+            foreach (string box in new[] { regionList, events, classifieds })
             {
-                sb.Append("<div class=\"welcome-box\">").Append(regionList);
-                if (regions.Count > 8)
-                    sb.Append("<p class=\"welcome-more-link\"><a href=\"").Append(BasePath).Append("/worldmap\">View all ")
-                      .Append(regions.Count).Append(" regions &rarr;</a></p>");
-                sb.Append("</div>");
+                if (!string.IsNullOrEmpty(box))
+                    sb.Append("<div class=\"welcome-box\">").Append(box).Append("</div>");
             }
+            sb.Append("</div>");
+
+            string economy = RenderEconomyStats();
+            if (!string.IsNullOrEmpty(economy))
+                sb.Append("<div class=\"welcome-box\">").Append(economy).Append("</div>");
 
             sb.Append("</div>");
 
@@ -2203,13 +2342,13 @@ namespace OpenSim.Server.Handlers.WebInterface
         // column this narrow (per explicit feedback after seeing it live);
         // a list reads fine at that width and matches osloginscreen's own
         // regionlist.php, which is plain text rows too, not thumbnails.
-        private string RenderRegionListCompact(List<GridRegion> regions, bool isViewerContext)
+        private string RenderRegionListCompact(List<GridRegion> regions, Dictionary<UUID, int> people, bool isViewerContext)
         {
             if (regions.Count == 0)
                 return string.Empty;
 
             StringBuilder sb = new StringBuilder();
-            sb.Append("<h2>Regions</h2><ul class=\"welcome-region-list\">");
+            sb.Append("<h2>Where to go</h2><ul class=\"welcome-region-list\">");
             foreach (GridRegion region in regions)
             {
                 // This page is always pre-login when rendered inside the
@@ -2224,8 +2363,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                         ? BuildLocationLoginUrl(region.RegionName)
                         : BuildHopUrl(region.RegionName);
                 sb.Append("<li><a href=\"").Append(Html(tp)).Append("\">").Append(Html(region.RegionName)).Append("</a>")
-                  .Append("<span class=\"welcome-region-coords\">").Append(region.RegionCoordX).Append(", ")
-                  .Append(region.RegionCoordY).Append("</span></li>");
+                  .Append("<span class=\"welcome-region-coords\">")
+                  .Append(people.TryGetValue(region.RegionID, out int here) ? here + (here == 1 ? " person here" : " people here") : string.Empty)
+                  .Append("</span></li>");
             }
             sb.Append("</ul>");
             return sb.ToString();
@@ -2236,19 +2376,23 @@ namespace OpenSim.Server.Handlers.WebInterface
         // in-world event system.
         private string RenderUpcomingEvents(int count)
         {
-            if (m_EventsService == null)
-                return string.Empty;
+            string cards = RenderEventCards(count);
+            return cards.Length == 0 ? string.Empty
+                    : "<h2>Upcoming Events</h2>" + cards + "<p><a href=\"" + BasePath + "/events\">All events</a></p>";
+        }
 
-            List<EventItem> events = m_EventsService.GetUpcoming(0, count);
+        private string RenderEventCards(int count)
+        {
+            List<EventItem> events = m_EventsService?.GetUpcoming(0, count);
             if (events == null || events.Count == 0)
                 return string.Empty;
 
-            StringBuilder sb = new StringBuilder();
-            sb.Append("<h2>Upcoming Events</h2><div class=\"widget-grid\">");
+            StringBuilder sb = new StringBuilder("<div class=\"widget-grid\">");
             foreach (EventItem ev in events)
             {
                 sb.Append("<div class=\"widget-card\"><h3>").Append(Html(ev.Title)).Append("</h3>");
-                sb.Append("<div class=\"widget-meta\">").Append(Html(ev.EventDate.ToString("MMM d, h:mm tt"))).Append(" UTC");
+                sb.Append("<div class=\"widget-meta\"><time datetime=\"").Append(ev.EventDate.ToString("yyyy-MM-ddTHH:mm:ss")).Append("Z\">")
+                  .Append(Html(ev.EventDate.ToString("MMM d, h:mm tt"))).Append(" UTC</time>");
                 if (!string.IsNullOrEmpty(ev.Category))
                     sb.Append(" &middot; ").Append(Html(ev.Category));
                 if (!string.IsNullOrEmpty(ev.Location))
@@ -2258,25 +2402,15 @@ namespace OpenSim.Server.Handlers.WebInterface
                     sb.Append("<p>").Append(Html(ev.Description)).Append("</p>");
                 sb.Append("</div>");
             }
-            sb.Append("</div>");
-            return sb.ToString();
+            return sb.Append("</div>").Append(LocalTimeScript).ToString();
         }
 
-        // Viewer download list - "first-landing" content the user asked to
-        // build from what already exists rather than inventing from scratch.
-        // Originally seeded from the user's own OpenSim-Grid-Interface
-        // (viewers.php) and WhiteCore-Dev's real help.html viewer list, but
-        // several of those entries had gone stale by the time this page was
-        // actually checked against current reality - per the user (2026-08-12,
-        // not independently re-verified against each project's own site):
-        // Alchemy and Kokua no longer support OpenSim at all, Singularity
-        // hasn't been updated in years, and Lumiya/Pocket Metaverse are gone
-        // entirely. Trimmed down to what's actually real today rather than
-        // leaving dead links up - the two remaining graphical desktop
-        // viewers (Firestorm, Cool VL Viewer), one text-based desktop
-        // client still active (Radegast), and one old-but-still-around
-        // mobile client (Mobile Grid Client). Not claiming this list is
-        // exhaustive, just that everything on it is real.
+        // Shows each <time> in the reader's own time zone; without script the UTC time stays.
+        private const string LocalTimeScript =
+                "<script>document.querySelectorAll('time[datetime]').forEach(function(t){var d=new Date(t.getAttribute('datetime'));" +
+                "if(!isNaN(d)){t.title=t.textContent;t.textContent=d.toLocaleString([],{weekday:'short',month:'short',day:'numeric'," +
+                "hour:'numeric',minute:'2-digit',timeZoneName:'short'});}});</script>";
+
         private static readonly (string Name, string Url, string Note)[] DesktopViewers =
         {
             ("Firestorm (Windows)", "https://www.firestormviewer.org/windows-for-open-simulator/", "OpenSim-specific build"),
@@ -2305,19 +2439,32 @@ namespace OpenSim.Server.Handlers.WebInterface
             sb.Append("<p>").Append(Html(gridName)).Append(" runs on OpenSimulator, which works with Second Life-compatible ")
               .Append("viewers. A viewer is the program that shows you the world.</p>");
 
+            // Firestorm's own command for adding a grid (FSGridManagerCommandHandler); other viewers ignore it.
+            string addGridUrl = "secondlife:///app/gridmanager/addgrid/" + Uri.EscapeDataString(loginUri);
             sb.Append("<section class=\"home-steps\"><h2>New to this? Start with Firestorm</h2><ol>")
-              .Append("<li><strong>Download and install it</strong>Pick Firestorm for your computer from the list below. It has to be the build for OpenSim.</li>")
-              .Append("<li><strong>Add our grid</strong>In Firestorm open Preferences, then OpenSim, choose Add new grid and paste the login URI from this page.</li>")
-              .Append("<li><strong>Log in</strong>Choose ").Append(Html(gridName)).Append(" in the grid list on the login screen, then type the name and password you signed up with.</li></ol>");
+              .Append("<li><strong>Download and install it</strong>Choose the one for your computer. It has to be the build for OpenSim.<div class=\"step-links\">");
+            foreach ((string name, string url, string note) in DesktopViewers)
+            {
+                if (name.StartsWith("Firestorm (", StringComparison.Ordinal))
+                    sb.Append("<a href=\"").Append(Html(url)).Append("\" target=\"_blank\" rel=\"noopener\">")
+                      .Append(Html(name.Substring(11).TrimEnd(')'))).Append("</a>");
+            }
+            sb.Append("</div></li><li><strong>Add our grid</strong>Open Firestorm, open Preferences and choose OpenSim. Paste our address under Add new grid and press Apply.")
+              .Append("<div class=\"step-mock\" aria-hidden=\"true\"><small>Add new grid</small><div><i>").Append(Html(loginUri)).Append("</i><b>Apply</b></div></div></li>")
+              .Append("<li><strong>Log in</strong>Choose ").Append(Html(gridName)).Append(" as the grid at the bottom of the login screen. Your user name is the first and last name you signed up with.")
+              .Append("<div class=\"step-mock\" aria-hidden=\"true\"><div><i>First Last</i><i>&bull;&bull;&bull;&bull;&bull;&bull;</i><b>Log In</b></div></div></li></ol>");
+            if (!string.IsNullOrEmpty(m_publicBaseUrl))
+                sb.Append("<p><a class=\"cta-primary\" href=\"").Append(Html(addGridUrl)).Append("\">Add our grid to Firestorm</a></p>")
+                  .Append("<p>With Firestorm installed, that button does step 2 for you. If a different program opens, follow step 2 by hand.</p>");
+            sb.Append("<p>");
             if (GetSession(request) == null && GetSetting("AllowRegistration", "true") == "true")
-                sb.Append("<a class=\"cta-primary\" href=\"").Append(BasePath).Append("/register\">No account yet? Create one</a>");
-            sb.Append("</section>");
+                sb.Append("No account yet? <a href=\"").Append(BasePath).Append("/register\">Create one first</a>. ");
+            sb.Append("Already in? <a href=\"").Append(BasePath).Append("/help#first-steps\">Your first ten minutes</a>.</p></section>");
 
-            sb.Append("<h2>Login URI</h2>");
-            sb.Append("<form onsubmit=\"return false;\"><label>Add this to your viewer's grid manager<br/>")
+            sb.Append("<h2>Our address</h2>");
+            sb.Append("<form onsubmit=\"return false;\"><label>Viewers call this the login URI<br/>")
               .Append("<input type=\"text\" value=\"").Append(Html(loginUri)).Append("\" readonly onclick=\"this.select()\"></label></form>");
-            sb.Append("<p><strong>Firestorm:</strong> Preferences &rarr; OpenSim &rarr; Add new grid &rarr; paste the login URI. ")
-              .Append("<strong>Most other viewers:</strong> look for a Grid Manager or Grid Selector in Preferences or on the login screen.</p>");
+            sb.Append("<p>Using another viewer? Look for a grid manager or grid selector in its preferences or on its login screen.</p>");
             AppendSecureLogin(sb);
 
             sb.Append("<h2>Desktop Viewers</h2><div class=\"widget-grid\">");
@@ -2356,7 +2503,18 @@ namespace OpenSim.Server.Handlers.WebInterface
 
             StringBuilder sb = new StringBuilder();
             sb.Append("<h1><i class=\"bi bi-question-circle ic-blue\"></i> Help &amp; Support</h1>");
-            sb.Append("<p>Quick help for using ").Append(Html(gridName)).Append(" both in your viewer and on the web.</p>");
+            sb.Append("<p class=\"tagline-lead\">New here? Start with your first ten minutes. The rest is for when you need it.</p>");
+
+            sb.Append("<section class=\"home-section\" id=\"first-steps\"><h2>Your first ten minutes</h2><table class=\"facts\"><tbody>");
+            AppendFact(sb, "Walk", "Use the arrow keys. Hold Shift with left or right to step sideways.");
+            AppendFact(sb, "Fly", "Press Home to start or stop flying, Page Up to rise and Page Down to come down.");
+            AppendFact(sb, "Look around", "Hold Alt and drag with the left mouse button to turn your camera around whatever you clicked. Press Escape to look ahead again.");
+            AppendFact(sb, "Talk", "Press Enter, type, and press Enter again. People near you can read it. Click a person with the right mouse button to send a private message.");
+            AppendFact(sb, "Sit, open and use things", "Click an object with the right mouse button to see what you can do with it. Many react to a normal click.");
+            AppendFact(sb, "Go somewhere else", "Open the world map with Ctrl+M, or use the teleport links on our <a href=\"" + BasePath + "/destinations\">Destinations</a> page.");
+            AppendFact(sb, "Change your look", "Open your inventory with Ctrl+I. Click clothing or an outfit with the right mouse button to wear it.");
+            AppendFact(sb, "Lost?", "Press Ctrl+Shift+H to go home. If somebody bothers you, click them with the right mouse button to block or report them.");
+            sb.Append("</tbody></table><p>Stuck on something else? <a href=\"").Append(BasePath).Append("/support\">Ask us</a>. No question is too small.</p></section>");
 
             sb.Append("<h2><i class=\"bi bi-box-arrow-in-right ic-blue\"></i> Logging In</h2>");
             sb.Append("<p>Add ").Append(Html(gridName)).Append(" to your viewer's grid manager using this login URI:</p>");
@@ -2682,62 +2840,50 @@ namespace OpenSim.Server.Handlers.WebInterface
         // world map instead of this (see HandleWorldMap, now split out to
         // its own /worldmap route - Destinations and World Map are two
         // separate real features on the reference site too, not one page).
-        private void AppendDestinationTabs(StringBuilder sb)
+        private void AppendDestinationTabs(StringBuilder sb, bool isViewer)
         {
             const int maxAccess = 13; // PG - same safe default HandleSearch uses with no explicit maturity preference.
+
+            List<GridRegion> regions = m_GridService?.GetRegionRange(UUID.Zero, 0, 2000000, 0, 2000000) ?? new List<GridRegion>();
+            HashSet<UUID> open = new HashSet<UUID>(FilterOnlineRegions(regions).Select(region => region.RegionID));
 
             sb.Append("<div class=\"subnav\">")
               .Append("<a href=\"#\" class=\"active\" onclick=\"return guideTab('popular',this)\">Popular</a>")
               .Append("<a href=\"#\" onclick=\"return guideTab('featured',this)\">Featured</a>")
-              .Append("<a href=\"#\" onclick=\"return guideTab('discover',this)\">Discover</a>")
+              .Append("<a href=\"#\" onclick=\"return guideTab('discover',this)\">All open regions</a>")
               .Append("</div>");
 
             sb.Append("<div id=\"guide-popular\">");
             if (m_SearchService == null)
                 sb.Append("<p>Search is not available.</p>");
             else
-                AppendGuideCards(sb, m_SearchService.SearchPlaces(string.Empty, 0, 30, maxAccess), "No popular places found yet.");
+                AppendGuideCards(sb, m_SearchService.SearchPlaces(string.Empty, 0, 30, maxAccess), regions, open, isViewer, "No popular places found yet.");
             sb.Append("</div>");
 
             sb.Append("<div id=\"guide-featured\" style=\"display:none\">");
             if (m_SearchService == null)
                 sb.Append("<p>Search is not available.</p>");
             else
-                AppendGuideCards(sb, m_SearchService.GetFeaturedPlaces(30, maxAccess), "No featured places found yet.");
+                AppendGuideCards(sb, m_SearchService.GetFeaturedPlaces(30, maxAccess), regions, open, isViewer, "No featured places found yet.");
             sb.Append("</div>");
 
             sb.Append("<div id=\"guide-discover\" style=\"display:none\">");
-            if (m_GridService == null)
+            // Only regions that answer now, and never one whose owner has unlisted it.
+            List<GridRegion> visible = FilterListedRegions(regions.Where(region => open.Contains(region.RegionID)).ToList())
+                    .OrderBy(region => region.RegionName, StringComparer.OrdinalIgnoreCase).ToList();
+            if (visible.Count == 0)
             {
-                sb.Append("<p>Grid service is not available.</p>");
+                sb.Append("<p>No regions are open right now.</p>");
             }
             else
             {
-                List<GridRegion> regions = m_GridService.GetRegionRange(UUID.Zero, 0, 2000000, 0, 2000000);
-                regions.Sort((a, b) => string.Compare(a.RegionName, b.RegionName, StringComparison.OrdinalIgnoreCase));
-                if (regions.Count == 0)
-                {
-                    sb.Append("<p>No online regions found.</p>");
-                }
-                else
-                {
-                    sb.Append("<div class=\"widget-grid\">");
-                    foreach (GridRegion region in regions.Take(50))
-                    {
-                        string tp = "secondlife:///app/teleport/" + Uri.EscapeDataString(region.RegionName) + "/128/128/25";
-                        sb.Append("<div class=\"widget-card\"><h3>").Append(Html(region.RegionName)).Append("</h3>")
-                          .Append("<div class=\"widget-meta\">Online</div>")
-                          .Append("<p><a href=\"").Append(Html(tp)).Append("\">Teleport &rarr;</a></p></div>");
-                    }
-                    sb.Append("</div>");
-                }
+                sb.Append("<div class=\"place-cards\">");
+                foreach (GridRegion region in visible.Take(50))
+                    AppendPlaceCard(sb, region, region.RegionName, string.Empty, string.Empty, true, TeleportUrl(region.RegionName, isViewer));
+                sb.Append("</div>");
             }
             sb.Append("</div>");
 
-            // Client-side tab switch only - no page reload, matching the
-            // small-panel feel of an embedded viewer browser. Scoped to this
-            // page only (WriteBarePage doesn't include the shared
-            // DropdownScript, which is for the full-chrome nav dropdowns).
             sb.Append("<script>function guideTab(name,el){")
               .Append("['popular','featured','discover'].forEach(function(n){")
               .Append("document.getElementById('guide-'+n).style.display=(n===name)?'':'none';});")
@@ -2745,7 +2891,9 @@ namespace OpenSim.Server.Handlers.WebInterface
               .Append("el.classList.add('active');return false;}</script>");
         }
 
-        private void AppendGuideCards(StringBuilder sb, List<LandSearchRecord> places, string emptyMessage)
+        // Places in regions that are open come first; a place whose region is closed is still shown, without a teleport.
+        private void AppendGuideCards(StringBuilder sb, List<LandSearchRecord> places, List<GridRegion> regions, HashSet<UUID> open,
+                bool isViewer, string emptyMessage)
         {
             if (places == null || places.Count == 0)
             {
@@ -2753,32 +2901,61 @@ namespace OpenSim.Server.Handlers.WebInterface
                 return;
             }
 
-            sb.Append("<div class=\"widget-grid\">");
-            foreach (LandSearchRecord place in places)
-            {
-                string categoryLabel = ParcelCategories.TryGetValue(place.Category, out string label) ? label : "General";
-                bool hasLanding = place.LandingX != 0f || place.LandingY != 0f;
-                float tpX = hasLanding ? place.LandingX : 128f;
-                float tpY = hasLanding ? place.LandingY : 128f;
-                float tpZ = hasLanding ? place.LandingZ : 25f;
-                string tp = "secondlife:///app/teleport/" + Uri.EscapeDataString(place.RegionName ?? string.Empty)
-                        + "/" + (int)tpX + "/" + (int)tpY + "/" + (int)tpZ;
+            Dictionary<string, GridRegion> byName = new Dictionary<string, GridRegion>(StringComparer.OrdinalIgnoreCase);
+            foreach (GridRegion region in regions)
+                byName[region.RegionName] = region;
+            GridRegion RegionOf(LandSearchRecord place) => byName.TryGetValue(place.RegionName ?? string.Empty, out GridRegion region) ? region : null;
+            bool IsOpen(LandSearchRecord place) => RegionOf(place) is GridRegion region && open.Contains(region.RegionID);
 
-                sb.Append("<div class=\"widget-card\"><h3>").Append(Html(place.Name)).Append("</h3>");
-                sb.Append("<div class=\"widget-meta\">").Append(Html(categoryLabel));
-                if (!string.IsNullOrEmpty(place.RegionName))
-                    sb.Append(" &middot; ").Append(Html(place.RegionName));
-                if (place.Dwell > 0)
-                    sb.Append(" &middot; Traffic: ").Append(((int)place.Dwell).ToString("N0"));
-                sb.Append("</div>");
-                if (!string.IsNullOrEmpty(place.Description))
-                {
-                    string description = place.Description.Length > 140 ? place.Description.Substring(0, 140) + "..." : place.Description;
-                    sb.Append("<p>").Append(Html(description)).Append("</p>");
-                }
-                sb.Append("<p><a href=\"").Append(Html(tp)).Append("\">Teleport &rarr;</a></p></div>");
+            sb.Append("<div class=\"place-cards\">");
+            foreach (LandSearchRecord place in places.OrderByDescending(IsOpen))
+            {
+                bool hasLanding = place.LandingX != 0f || place.LandingY != 0f;
+                string tp = isViewer
+                        ? "secondlife:///app/teleport/" + Uri.EscapeDataString(place.RegionName ?? string.Empty) + "/"
+                                + (hasLanding ? (int)place.LandingX + "/" + (int)place.LandingY + "/" + (int)place.LandingZ : "128/128/25")
+                        : BuildHopUrl(place.RegionName ?? string.Empty);
+                string meta = ParcelCategories.TryGetValue(place.Category, out string label) ? label : "General";
+                if (!string.IsNullOrEmpty(place.RegionName) && !place.RegionName.Equals(place.Name, StringComparison.OrdinalIgnoreCase))
+                    meta += " in " + place.RegionName;
+                AppendPlaceCard(sb, RegionOf(place), place.Name, meta, place.Description, IsOpen(place), tp);
             }
             sb.Append("</div>");
+        }
+
+        private void AppendPlaceCard(StringBuilder sb, GridRegion region, string name, string meta, string description, bool isOpen, string teleportUrl)
+        {
+            sb.Append("<div class=\"place-card\">");
+            if (region != null)
+                sb.Append("<a class=\"place-card-pic\" href=\"").Append(RegionPageUrl(region)).Append("\" tabindex=\"-1\" aria-hidden=\"true\">")
+                  .Append(RegionPicture(region)).Append("</a><h3><a href=\"").Append(RegionPageUrl(region)).Append("\">").Append(Html(name)).Append("</a></h3>");
+            else
+                sb.Append("<div class=\"place-card-pic\"></div><h3>").Append(Html(name)).Append("</h3>");
+            if (!string.IsNullOrEmpty(meta))
+                sb.Append("<div class=\"widget-meta\">").Append(Html(meta)).Append("</div>");
+            if (!string.IsNullOrEmpty(description))
+                sb.Append("<p>").Append(Html(TruncateText(description, 140))).Append("</p>");
+            sb.Append("<div class=\"place-card-foot\">");
+            if (isOpen)
+                sb.Append("<a href=\"").Append(Html(teleportUrl)).Append("\">Teleport there</a>");
+            else
+                sb.Append("<span class=\"news-meta\">Closed right now</span>");
+            sb.Append("</div></div>");
+        }
+
+        private static string RegionPageUrl(GridRegion region) => BasePath + "/region?id=" + region.RegionID;
+
+        private string TeleportUrl(string regionName, bool isViewer) => isViewer
+                ? "secondlife:///app/teleport/" + Uri.EscapeDataString(regionName) + "/128/128/25"
+                : BuildHopUrl(regionName);
+
+        // The enabled gallery photo that shows this region, or else its picture on the world map.
+        private string RegionPicture(GridRegion region)
+        {
+            GalleryEntry photo = EnabledGalleryEntries().FirstOrDefault(e => region.RegionName.Equals(e.Region, StringComparison.OrdinalIgnoreCase));
+            string src = photo != null ? GalleryPhotoUrl(photo)
+                    : "/map/map-1-" + region.RegionCoordX + "-" + region.RegionCoordY + "-objects.jpg";
+            return "<img src=\"" + src + "\" alt=\"\" loading=\"lazy\" onerror=\"this.remove()\">";
         }
 
         private static void AppendViewerCard(StringBuilder sb, string name, string url, string note)
@@ -2810,8 +2987,9 @@ namespace OpenSim.Server.Handlers.WebInterface
         {
             StringBuilder sb = new StringBuilder();
             sb.Append("<h1><i class=\"bi bi-signpost-2 ic-cyan\"></i> Destinations</h1>")
-              .Append("<p>Discover places worth visiting across the grid.</p>");
-            AppendDestinationTabs(sb);
+              .Append("<p class=\"tagline-lead\">Somewhere to go, right now. Choose a place to see more, or teleport straight there from your viewer. ")
+              .Append("<a href=\"").Append(BasePath).Append("/viewers\">No viewer yet?</a></p>");
+            AppendDestinationTabs(sb, IsViewerRequest(request, response));
             WritePage(request, response, PageTitle("Destinations"), sb.ToString());
         }
 
@@ -3149,10 +3327,22 @@ namespace OpenSim.Server.Handlers.WebInterface
             StringBuilder sb = new StringBuilder();
             sb.Append("<h1>").Append(Html(region.RegionName)).Append("</h1>");
 
-            if (region.TerrainImage != UUID.Zero)
+            List<LandSearchRecord> parcels = m_SearchService?.GetParcelsByRegion(region.RegionID) ?? new List<LandSearchRecord>();
+            string about = parcels.OrderByDescending(parcel => parcel.Area).Select(parcel => parcel.Description)
+                    .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
+
+            sb.Append("<div class=\"region-intro\"><div class=\"region-pic\">").Append(RegionPicture(region)).Append("</div><div>");
+            if (about != null)
+                sb.Append("<p class=\"tagline-lead\">").Append(Html(about)).Append("</p>");
+            if (isOnline)
             {
-                sb.Append("<img class=\"widget-card-thumb\" style=\"max-width:256px;border-radius:8px;\" loading=\"lazy\" alt=\"\" src=\"/CAPS/GetTexture?texture_id=")
-                  .Append(region.TerrainImage).Append("\">");
+                sb.Append("<p><a class=\"cta-primary\" href=\"").Append(Html(teleportUrl)).Append("\">Teleport there</a></p>");
+                if (!isViewerContext)
+                    sb.Append("<p class=\"news-meta\">This opens your viewer. <a href=\"").Append(BasePath).Append("/viewers\">No viewer yet?</a></p>");
+            }
+            else
+            {
+                sb.Append("<p>This place is closed right now. <a href=\"").Append(BasePath).Append("/destinations\">See what is open</a></p>");
             }
 
             string ownerName = "Unknown";
@@ -3170,9 +3360,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             sb.Append("<tr><th>Size</th><td>").Append(region.RegionSizeX).Append("x").Append(region.RegionSizeY).Append("</td></tr>");
             sb.Append("<tr><th>Maturity</th><td>").Append(maturity).Append("</td></tr>");
             sb.Append("<tr><th>Status</th><td><span class=\"pill ").Append(isOnline ? "pill-yes\">Online" : "pill-no\">Offline").Append("</span></td></tr>");
-            if (isOnline)
-                sb.Append("<tr><th></th><td><a class=\"cta-secondary\" href=\"").Append(Html(teleportUrl)).Append("\">Teleport &rarr;</a></td></tr>");
-            sb.Append("</table>");
+            sb.Append("</table></div></div>");
 
             // Current residents - same GetOnlineUsers(aliveRegionIDs) call
             // /worldmap's own "Show Users" overlay already makes, filtered
@@ -3227,7 +3415,6 @@ namespace OpenSim.Server.Handlers.WebInterface
             }
             else
             {
-                List<LandSearchRecord> parcels = m_SearchService.GetParcelsByRegion(region.RegionID);
                 if (parcels.Count == 0)
                 {
                     sb.Append("<p class=\"news-meta\">No parcels recorded for this region yet.</p>");
@@ -7494,7 +7681,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             SumTransactions(now.AddDays(-30), now, out volume30d, out count30d);
 
             StringBuilder sb = new StringBuilder();
-            sb.Append("<h2>Confluence Economy</h2><div class=\"stats-grid\">");
+            sb.Append("<h2>Economy</h2><div class=\"stats-grid\">");
             AppendStat(sb, "Last 24 Hours", m_currencySymbol + " " + volume24h.ToString("N0"), count24h + " transactions");
             AppendStat(sb, "Last 7 Days", m_currencySymbol + " " + volume7d.ToString("N0"), count7d + " transactions");
             AppendStat(sb, "Last 30 Days", m_currencySymbol + " " + volume30d.ToString("N0"), count30d + " transactions");
@@ -7595,6 +7782,22 @@ namespace OpenSim.Server.Handlers.WebInterface
                     : "<span class=\"pill pill-warn\">Error</span>";
         }
 
+        private void HandleNews(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            List<NewsItem> items = m_NewsService?.GetNews(0, 50) ?? new List<NewsItem>();
+            WritePage(request, response, PageTitle("News"), "<h1>News</h1>"
+                    + (items.Count > 0 ? RenderNewsItems(items) : "<p>There is no news yet.</p>"));
+        }
+
+        private void HandleEvents(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            string events = RenderEventCards(100);
+            StringBuilder sb = new StringBuilder("<h1>Events</h1>");
+            sb.Append("<p class=\"tagline-lead\">").Append(events.Length > 0 ? "What is coming up, in your own time zone." : "Nothing is planned at the moment.")
+              .Append(" Any resident can <a href=\"").Append(BasePath).Append("/myevents\">add an event</a>.</p>").Append(events);
+            WritePage(request, response, PageTitle("Events"), sb.ToString());
+        }
+
         private string RenderNewsFeed(int count)
         {
             if (m_NewsService == null)
@@ -7604,8 +7807,12 @@ namespace OpenSim.Server.Handlers.WebInterface
             if (items.Count == 0)
                 return string.Empty;
 
+            return "<h2>News</h2>" + RenderNewsItems(items) + "<p><a href=\"" + BasePath + "/news\">All news</a></p>";
+        }
+
+        private static string RenderNewsItems(List<NewsItem> items)
+        {
             StringBuilder sb = new StringBuilder();
-            sb.Append("<h2>News</h2>");
             foreach (NewsItem item in items)
             {
                 sb.Append("<div class=\"news-item\"><h3>").Append(Html(item.Title)).Append("</h3>");
@@ -7641,7 +7848,7 @@ namespace OpenSim.Server.Handlers.WebInterface
         private const string DashboardCss =
                 "<style>" +
                 ".card{background:transparent;border:none;box-shadow:none;padding:0;}" +
-                ".dash-sub{color:var(--muted);font-size:15.5px;margin:0 0 24px;}" +
+                ".home-steps{margin:0 0 24px;padding:36px 40px;}.dash-sub{color:var(--muted);font-size:15.5px;margin:0 0 24px;}" +
                 ".dash-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:0 0 20px;}" +
                 ".dash-stat{background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);" +
                 "padding:18px 20px;display:flex;align-items:center;gap:14px;box-shadow:0 8px 24px rgba(0,0,0,.35);}" +
@@ -7715,7 +7922,8 @@ namespace OpenSim.Server.Handlers.WebInterface
             if (m_GridUserService != null)
             {
                 GridUserInfo info = m_GridUserService.GetGridUserInfo(session.PrincipalID.ToString());
-                if (info != null && info.Login > DateTime.MinValue)
+                // An account that has never been in-world has no record yet, or one with the zero time of 1970.
+                if (info != null && info.Login > DateTime.UnixEpoch)
                     lastLogin = info.Login.ToString("MMM d, yyyy h:mm tt") + " UTC";
             }
 
@@ -7743,10 +7951,21 @@ namespace OpenSim.Server.Handlers.WebInterface
 
             StringBuilder sb = new StringBuilder(DashboardCss);
             sb.Append("<h1>Dashboard</h1>");
-            sb.Append("<p class=\"dash-sub\">Welcome back, ").Append(Html(session.Name));
-            if (!string.IsNullOrEmpty(lastLogin))
-                sb.Append(" &mdash; Last login: ").Append(Html(lastLogin));
-            sb.Append("</p>");
+            if (m_GridUserService != null && lastLogin == null)
+            {
+                sb.Append("<section class=\"home-steps\"><h2>Welcome, ").Append(Html(session.Name.Split(' ')[0])).Append(". Your account is ready.</h2><ol>")
+                  .Append("<li><strong>Get a viewer</strong>It is the program that shows you the world. <a href=\"").Append(BasePath).Append("/viewers\">Get Firestorm and add our grid</a></li>")
+                  .Append("<li><strong>Log in</strong>Your user name is <b>").Append(Html(session.Name)).Append("</b>, with the password you just chose.</li>")
+                  .Append("<li><strong>Look around</strong>Not sure how to move or talk? <a href=\"").Append(BasePath).Append("/help#first-steps\">Your first ten minutes</a></li></ol>")
+                  .Append("<p>This box goes away after your first visit.</p></section>");
+            }
+            else
+            {
+                sb.Append("<p class=\"dash-sub\">Welcome back, ").Append(Html(session.Name));
+                if (!string.IsNullOrEmpty(lastLogin))
+                    sb.Append(". You were last in-world on ").Append(Html(lastLogin));
+                sb.Append(".</p>");
+            }
 
             if (unreadMessages > 0 || offlineWaiting > 0 || openTickets > 0)
             {
@@ -7802,7 +8021,9 @@ namespace OpenSim.Server.Handlers.WebInterface
               .Append("<i class=\"bi bi-grid-3x3-gap ic-purple\"></i> Quick Links</div></div>");
             AppendDashLinkRow(sb, BasePath + "/create-avatar", "bi-person-plus", "ic-blue", "Create Avatar", "Register a new avatar on the grid");
             AppendDashLinkRow(sb, BasePath + "/import-avatar", "bi-box-arrow-in-down", "ic-cyan", "Import Avatar", "Link an existing grid avatar");
-            AppendDashLinkRow(sb, BasePath + "/myregions", "bi-arrow-clockwise", "ic-amber", "Restart Region", "Restart one of your regions");
+            AppendDashLinkRow(sb, BasePath + "/destinations", "bi-signpost-2", "ic-cyan", "Find Places", "See where to go next");
+            if (regionsCount > 0)
+                AppendDashLinkRow(sb, BasePath + "/myregions", "bi-arrow-clockwise", "ic-amber", "Restart Region", "Restart one of your regions");
             AppendDashLinkRow(sb, BasePath + "/myevents", "bi-calendar-plus", "ic-green", "Post an Event", "Add an event to the grid calendar");
             AppendDashLinkRow(sb, BasePath + "/testimonial", "bi-chat-quote", "ic-purple", "Share Your Story", "Submit a testimonial for the homepage");
             AppendDashLinkRow(sb, BasePath + "/support", "bi-headset", "ic-pink", "Submit Support Ticket", "Get help from our team");
@@ -8620,6 +8841,8 @@ namespace OpenSim.Server.Handlers.WebInterface
             if (page == null)
             {
                 response.StatusCode = (int)HttpStatusCode.NotFound;
+                WritePage(request, response, PageTitle("Page not found"), "<h1>We can't find that page</h1><p>It may have moved. Try the <a href=\"/\">home page</a> or <a href=\""
+                        + BasePath + "/help\">Help</a>.</p>");
                 return;
             }
 
@@ -8946,9 +9169,11 @@ namespace OpenSim.Server.Handlers.WebInterface
                     + "<form method=\"post\" action=\"" + BasePath + "/admin/settings/home/save\">"
                     + "<label>Headline<br/><input type=\"text\" name=\"headline\" maxlength=\"120\" value=\"" + Html(GetSetting("HomeHeadline", string.Empty)) + "\" placeholder=\"" + Html(DefaultHomeHeadline) + "\"></label><br/>"
                     + "<label>Introduction<br/><textarea name=\"intro\" rows=\"3\" maxlength=\"600\" placeholder=\"" + Html(intro) + "\">" + Html(GetSetting("HomeIntro", string.Empty)) + "</textarea></label><br/>"
-                    + "<label><input type=\"checkbox\" name=\"second_life\" value=\"true\"" + (secondLife ? " checked" : string.Empty) + "> Show the section for people coming from Second Life</label><br/>"
-                    + "<label>Your own lines for that section, one per line, as Title | text<br/><textarea name=\"facts\" rows=\"4\" maxlength=\"2000\" placeholder=\"Uploads and groups | Free.\">"
+                    + "<label><input type=\"checkbox\" name=\"second_life\" value=\"true\"" + (secondLife ? " checked" : string.Empty) + "> Show the page for people coming from Second Life</label><br/>"
+                    + "<label>Your own lines for the Second Life page, one per line, as Title | text<br/><textarea name=\"facts\" rows=\"4\" maxlength=\"2000\" placeholder=\"Uploads and groups | Free.\">"
                     + Html(GetSetting("HomeSecondLifeFacts", string.Empty)) + "</textarea></label><br/>"
+                    + "<label>Your own lines for the page for OpenSim users, in the same form<br/><textarea name=\"opensim_facts\" rows=\"4\" maxlength=\"2000\" placeholder=\"Backups | Every night.\">"
+                    + Html(GetSetting("HomeOpenSimFacts", string.Empty)) + "</textarea></label><br/>"
                     + "<button type=\"submit\">Save</button></form>"
                     + "<p class=\"news-meta\">Leave the headline or the introduction empty to use the text shown in gray.</p>";
             WritePage(request, response, PageTitle("Home Page"), body);
@@ -8968,6 +9193,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             m_GridSettingsService.Set("HomeIntro", FormValue(form, "intro").Trim());
             m_GridSettingsService.Set("HomeSecondLife", FormValue(form, "second_life") == "true" ? "true" : "false");
             m_GridSettingsService.Set("HomeSecondLifeFacts", FormValue(form, "facts").Replace("\r", string.Empty).Trim());
+            m_GridSettingsService.Set("HomeOpenSimFacts", FormValue(form, "opensim_facts").Replace("\r", string.Empty).Trim());
             response.Redirect(BasePath + "/admin/settings/home?message=" + Uri.EscapeDataString("Settings saved."), HttpStatusCode.Redirect);
         }
 
@@ -9219,12 +9445,15 @@ namespace OpenSim.Server.Handlers.WebInterface
                 return;
 
             List<GalleryEntry> entries = LoadGalleryEntries();
+            List<string> regionNames = (m_GridService?.GetRegionRange(UUID.Zero, 0, 2000000, 0, 2000000) ?? new List<GridRegion>())
+                    .Select(region => region.RegionName).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
 
             StringBuilder body = new StringBuilder();
             body.Append("<h1>Homepage Gallery</h1>")
                 .Append("<p><a href=\"").Append(BasePath).Append("/admin/settings\">Back to settings</a></p>")
                 .Append(SettingsMessageBanner(request))
-                .Append("<p class=\"news-meta\">Shown on the home page (\"See the World\") for every visitor, logged in or not. ")
+                .Append("<p class=\"news-meta\">Shown on the home page (\"Places to go\") for every visitor, logged in or not. The first photo is the large one. ")
+                .Append("Choose the region a photo shows, and it is also used on Destinations and on that region's own page. ")
                 .Append("To add a photo, drop a .jpg/.jpeg/.png/.webp file into the <code>GridGallery</code> folder next to Robust.exe, ")
                 .Append("then set its caption and check Enabled below and Save - a dropped file never shows publicly until you do. ")
                 .Append("Deleting the file from that folder removes it here too.</p>");
@@ -9236,15 +9465,23 @@ namespace OpenSim.Server.Handlers.WebInterface
             else
             {
                 body.Append("<form method=\"post\" action=\"").Append(BasePath).Append("/admin/settings/gallery/save\"><table><thead>")
-                    .Append("<tr><th>Preview</th><th>File</th><th>Caption</th><th>Order</th><th>Enabled</th></tr></thead><tbody>");
+                    .Append("<tr><th>Preview</th><th>File</th><th>Caption</th><th>Region</th><th>Order</th><th>Enabled</th></tr></thead><tbody>");
                 for (int i = 0; i < entries.Count; i++)
                 {
                     GalleryEntry entry = entries[i];
+                    StringBuilder regionOptions = new StringBuilder("<option value=\"\">None</option>");
+                    foreach (string name in regionNames.Union(new[] { entry.Region ?? string.Empty }, StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (name.Length > 0)
+                            regionOptions.Append("<option").Append(name.Equals(entry.Region, StringComparison.OrdinalIgnoreCase) ? " selected" : string.Empty)
+                                .Append('>').Append(Html(name)).Append("</option>");
+                    }
                     body.Append("<tr><td><img src=\"").Append(BasePath).Append("/gallery-photos/")
                         .Append(Html(Uri.EscapeDataString(entry.FileName))).Append("\" style=\"width:80px;height:60px;object-fit:cover;border-radius:4px;\"></td>")
                         .Append("<td>").Append(Html(entry.FileName))
                         .Append("<input type=\"hidden\" name=\"file_").Append(i).Append("\" value=\"").Append(Html(entry.FileName)).Append("\"></td>")
                         .Append("<td><input type=\"text\" name=\"caption_").Append(i).Append("\" value=\"").Append(Html(entry.Caption)).Append("\" placeholder=\"e.g. Our main welcome hub\"></td>")
+                        .Append("<td><select name=\"region_").Append(i).Append("\">").Append(regionOptions).Append("</select></td>")
                         .Append("<td><input type=\"number\" name=\"order_").Append(i).Append("\" value=\"").Append(entry.SortOrder).Append("\" style=\"width:70px\"></td>")
                         .Append("<td><input type=\"checkbox\" name=\"enabled_").Append(i).Append("\" value=\"true\"")
                         .Append(entry.Enabled ? " checked" : "").Append(" style=\"width:auto\"></td></tr>");
@@ -9279,6 +9516,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 {
                     FileName = fileName,
                     Caption = FormValue(form, "caption_" + i).Trim(),
+                    Region = FormValue(form, "region_" + i).Trim(),
                     SortOrder = order,
                     Enabled = FormValue(form, "enabled_" + i) == "true",
                 });
@@ -18861,23 +19099,37 @@ namespace OpenSim.Server.Handlers.WebInterface
                 remainder = bodyHtml.Remove(start, end + 5 - start);
             }
 
-            string head = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>" + Html(title) + "</title>"
+            // What search engines show, and the preview when somebody shares a link.
+            string intro = Html(GetTextSetting("HomeIntro", string.Format(DefaultHomeIntro, gridName)));
+            string sharePicture = !string.IsNullOrEmpty(m_publicBaseUrl) && SiteHeroPath(out _) != null
+                    ? "<meta property=\"og:image\" content=\"" + Html(m_publicBaseUrl) + "/static/site-hero\"><meta name=\"twitter:card\" content=\"summary_large_image\">"
+                    : string.Empty;
+            string head = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>" + Html(title) + "</title>"
                     + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                    + "<meta name=\"description\" content=\"" + intro + "\"><meta property=\"og:type\" content=\"website\">"
+                    + "<meta property=\"og:site_name\" content=\"" + Html(gridName) + "\"><meta property=\"og:title\" content=\"" + Html(title) + "\">"
+                    + "<meta property=\"og:description\" content=\"" + intro + "\">" + sharePicture
                     + "<link rel=\"stylesheet\" href=\"/static/bootstrap-icons.css\">" + SiteIconLink
                     + "<style>" + PageCss + "</style></head><body>";
 
-            string footerLinks = "";
-            if (HasStaticPage("tos"))
-                footerLinks += " &middot; <a href=\"" + BasePath + "/page/tos\">Terms of Service</a>";
-            if (HasStaticPage("dmca"))
-                footerLinks += " &middot; <a href=\"" + BasePath + "/page/dmca\">DMCA Policy</a>";
+            List<(string Path, string Label)> footerPages = new List<(string, string)>
+            {
+                ("/start", "Start here"), ("/destinations", "Destinations"), ("/events", "Events"), ("/news", "News"), ("/viewers", "Get a Viewer"),
+                ("/help", "Help"), ("/support", "Support"), ("/gridstatus", "Status")
+            };
+            foreach ((string slug, string label) in new[] { ("about", "About"), ("tos", "Terms of Service"), ("dmca", "DMCA Policy") })
+            {
+                if (HasStaticPage(slug))
+                    footerPages.Add(("/page/" + slug, label));
+            }
+            string footerLinks = string.Concat(footerPages.Select(link => "<a href=\"" + BasePath + link.Path + "\">" + link.Label + "</a>"));
 
             string pageBody = "<section class=\"hero" + (homeHero != null ? " hero-home" : string.Empty) + "\"" + HeroPhotoStyle
                     + "><div class=\"hero-inner\">" + (homeHero ?? "<h1>" + heroTitle + "</h1>") + "</div></section>"
                     + "<main class=\"site-main\"><div class=\"page\"><div class=\"card\">" + remainder + "</div></div></main>"
                     + "<footer class=\"site-footer\"><div class=\"site-footer-inner\">"
+                    + "<nav class=\"footer-links\" aria-label=\"More pages\">" + footerLinks + "</nav>"
                     + "&copy; " + DateTime.UtcNow.Year + " " + Html(gridName) + " &middot; Powered by Confluence"
-                    + footerLinks
                     + "</div></footer>";
 
             string html;
@@ -19477,6 +19729,8 @@ namespace OpenSim.Server.Handlers.WebInterface
         {
             public string FileName { get; set; } = string.Empty;
             public string Caption { get; set; } = string.Empty;
+            // The region in the picture, by name; empty when it shows none in particular.
+            public string Region { get; set; } = string.Empty;
             public int SortOrder { get; set; }
             public bool Enabled { get; set; }
         }
@@ -20457,6 +20711,26 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".facts{margin:0;font-size:17px;}.facts th{width:270px;font-size:19px;font-weight:650;color:var(--text);" +
                 "white-space:normal;}.facts td{color:var(--muted);}.facts th,.facts td{padding:19px 0;border:none;" +
                 "border-top:1px solid var(--border);vertical-align:top;}.facts tr:hover td{background:none;}" +
+                ".start-paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px;margin:26px 0 0;}" +
+                ".start-paths a{display:block;padding:28px 28px 30px;border-radius:var(--radius);background:var(--card-bg);color:var(--muted);border:1px solid transparent;}" +
+                ".start-paths a:hover{border-color:var(--dawn);text-decoration:none;}.start-paths strong{display:block;font-size:21px;line-height:1.3;color:#fff;margin:0 0 8px;}" +
+                ".table-scroll{overflow-x:auto;}.home-steps .cta-primary,.home-steps .cta-secondary{margin:6px 8px 0 0;}" +
+                ".place-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:20px;}" +
+                ".place-card{background:var(--input-bg);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column;}" +
+                ".place-card-pic{display:block;height:180px;margin:0 0 16px;background:linear-gradient(150deg,#1c2656,#43366b);}" +
+                ".place-card-pic img,.region-pic img{display:block;width:100%;height:100%;object-fit:cover;}" +
+                ".place-card>:not(.place-card-pic){margin-left:20px;margin-right:20px;}.place-card h3{font-size:20px;margin-top:0;margin-bottom:4px;}" +
+                ".place-card h3 a{color:var(--text);}.place-card-foot{margin-top:auto;padding:6px 0 18px;font-weight:650;}" +
+                ".place-card-foot .news-meta{font-weight:400;}" +
+                ".region-intro{display:grid;grid-template-columns:1.1fr 1fr;gap:44px;margin:0 0 20px;}" +
+                ".region-pic{height:440px;border-radius:var(--radius);overflow:hidden;background:linear-gradient(150deg,#1c2656,#43366b);}" +
+                ".step-links{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0;}.home-steps .step-links a{border:1px solid rgba(255,255,255,.4);" +
+                "color:#fff;border-radius:999px;padding:6px 16px;}" +
+                ".step-mock{margin:14px 0 0;padding:12px;border-radius:10px;background:#23242a;font-size:14px;color:#c9cad1;}" +
+                ".step-mock small{display:block;margin:0 0 6px;}.step-mock div{display:flex;gap:6px;}" +
+                ".step-mock i{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;background:#f2f2f2;color:#222;padding:3px 8px;border-radius:3px;}" +
+                ".step-mock b{background:#4b4d57;color:#fff;font-weight:400;padding:3px 10px;border-radius:3px;white-space:nowrap;}" +
+                ".footer-links{display:flex;flex-wrap:wrap;gap:8px 22px;margin:0 0 14px;}.footer-links a{color:var(--text);}" +
                 ".home-2col{display:flex;gap:24px;flex-wrap:wrap;margin:0 0 24px;}" +
                 ".home-2col>.content-card{flex:1 1 380px;margin-bottom:0;}" +
                 ".site-footer{background:var(--bg);border-top:1px solid var(--border);padding:20px 24px;" +
@@ -20635,6 +20909,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".ac-item.active,.ac-item:hover{background:var(--accent-tint);color:var(--accent-bright);}" +
                 "pre{background:var(--input-bg);border:1px solid var(--border);border-radius:8px;" +
                 "padding:12px 14px;font-size:14.5px;line-height:1.5;overflow-x:auto;color:var(--text);}" +
+                "@media(max-width:860px){.region-intro{grid-template-columns:1fr;gap:24px;}.region-pic{height:260px;}}" +
                 "@media(max-width:860px){.site-header{position:static;padding:0 18px;background:var(--dark);}" +
                 ".site-header-inner{padding:14px 0;gap:10px 18px;}.site-actions{margin-left:auto;order:2;}" +
                 ".site-nav{order:3;flex:1 0 100%;flex-wrap:wrap;gap:6px 18px;}" +
@@ -20738,12 +21013,14 @@ namespace OpenSim.Server.Handlers.WebInterface
               .Append("<a href=\"").Append(BasePath).Append("/search\"><i class=\"bi bi-search ic-blue\"></i> Search</a>")
               .Append("<a href=\"").Append(BasePath).Append("/destinations\"><i class=\"bi bi-signpost-2 ic-green\"></i> Destinations</a>")
               .Append("<a href=\"").Append(BasePath).Append("/worldmap\"><i class=\"bi bi-map ic-amber\"></i> World Map</a>")
+              .Append("<a href=\"").Append(BasePath).Append("/events\"><i class=\"bi bi-calendar-event ic-purple\"></i> Events</a>")
               .Append("<a href=\"").Append(BasePath).Append("/economy\"><i class=\"bi bi-wallet2 ic-green\"></i> Economy</a>")
               .Append("</div></div>");
 
             sb.Append("<div class=\"nav-dropdown\"><a href=\"#\" class=\"dropdown-toggle\">")
               .Append("<i class=\"bi bi-info-circle ic-purple\"></i> Grid Info <i class=\"bi bi-caret-down-fill ic-blue\"></i></a>")
               .Append("<div class=\"dropdown-menu\">")
+              .Append("<a href=\"").Append(BasePath).Append("/news\"><i class=\"bi bi-newspaper ic-amber\"></i> News</a>")
               .Append("<a href=\"").Append(BasePath).Append("/gridstatus\"><i class=\"bi bi-activity ic-green\"></i> Status</a>")
               .Append("<a href=\"").Append(BasePath).Append("/help\"><i class=\"bi bi-question-circle ic-cyan\"></i> Help</a>");
             if (includeAboutSupport)

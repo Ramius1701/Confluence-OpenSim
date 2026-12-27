@@ -30782,3 +30782,20 @@ empty-password check (owner OK needed).
   second hub region 13:52, now flagged FallbackRegion so the welcome area is the only DefaultRegion. 18 public
   addresses answer 200 and the Robust log has no errors since the restart. The other six regions still run the
   previous build; nothing in this change needs them restarted.
+
+## 2026-12-27 — WebUI: a path for each kind of visitor, place pages, news and events
+
+- Why: the owner asked to look at the site as somebody leaving Second Life who never heard of OpenSim, one who heard of
+  it but never used it, and an experienced OpenSim user looking for a better home grid.
+- New pages: /start with /start/new, /start/second-life and /start/opensim; /news; /events. The Second Life table moved
+  from the home page to its own page. New setting HomeOpenSimFacts beside HomeSecondLifeFacts.
+- Region page rebuilt around a photo; gallery entries have a Region. Destinations shows picture cards.
+- Fixed: Destinations > Discover listed every registered region as "Online" without checking, and ignored the Unlisted
+  opt-out. It now lists open, listed regions only. Places in closed regions say so and have no teleport link.
+- Fixed: the dashboard showed a last login in 1970 for an account that had never been in-world, and offered "Restart
+  Region" to residents without one.
+- The viewer's login screen shows places (with how many people are there, if that is allowed), events and classifieds
+  first, economy figures last.
+- Website backups (OAR, IAR) are saved on the server and not offered as a download; the OpenSim page says so.
+- Checked on the private test server: every page address without an unhandled error, 14 pages at phone width, settings
+  saved by an admin only and escaped. The Firestorm link was read from its source, not tried in a running viewer.
