@@ -385,6 +385,8 @@
     ;;                  then this region becomes the destination.  Only the first online default region will be used.  If no DefaultHGRegion
     ;;                  is specified then this will also be used as the region for hypergrid connections that require it (commonly because they have not specified
     ;;                  an explicit region.
+    ;;                  Accounts made on the website get the first default region as their home, and the order of several is not fixed:
+    ;;                  give this flag to your welcome area only.
     ;;
     ;; DefaultHGRegion  If an avatar connecting via the hypergrid does not specify a region, then they are placed here.  Only the first online
     ;;                  region will be used.

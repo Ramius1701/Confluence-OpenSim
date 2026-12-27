@@ -699,6 +699,13 @@ namespace OpenSim.Server.Handlers.WebInterface
             return value ?? defaultValue;
         }
 
+        // For a text an admin can clear to get the built-in one back.
+        private string GetTextSetting(string key, string defaultValue)
+        {
+            string value = GetSetting(key, defaultValue);
+            return string.IsNullOrWhiteSpace(value) ? defaultValue : value;
+        }
+
         // Every WritePage/WriteAdaptivePage title across this connector used
         // to hardcode the literal "Confluence Grid" instead of the
         // operator's actual configured name - harmless-looking, but every
@@ -1155,6 +1162,12 @@ namespace OpenSim.Server.Handlers.WebInterface
                     case BasePath + "/admin/settings/identity/save":
                         HandleAdminSettingsIdentitySave(request, response);
                         break;
+                    case BasePath + "/admin/settings/home":
+                        HandleAdminSettingsHome(request, response);
+                        break;
+                    case BasePath + "/admin/settings/home/save":
+                        HandleAdminSettingsHomeSave(request, response);
+                        break;
                     case BasePath + "/admin/settings/access":
                         HandleAdminSettingsAccess(request, response);
                         break;
@@ -1290,6 +1303,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                             HandleStaticPage(request, response, path.Substring((BasePath + "/page/").Length));
                         else if (path == BasePath + "/static/site-logo")
                             HandleSiteLogo(response);
+                        else if (path == BasePath + "/static/site-hero")
+                            HandleSiteHero(response);
                         else if (path.StartsWith(BasePath + "/static/", StringComparison.Ordinal))
                             HandleStaticAsset(request, response, path.Substring((BasePath + "/static/").Length));
                         else if (path.StartsWith(BasePath + "/welcome-photos/", StringComparison.Ordinal))
@@ -1565,11 +1580,6 @@ namespace OpenSim.Server.Handlers.WebInterface
             WebSession session = GetSession(request);
 
             string gridName = GetSetting("GridName", m_gridName);
-            string welcomeMessage = GetWebSafeWelcomeMessage();
-            string tagline = string.IsNullOrEmpty(welcomeMessage)
-                    ? "A free, open virtual world you can visit today."
-                    : Html(welcomeMessage);
-
             bool allowRegistration = GetSetting("AllowRegistration", "true") == "true";
 
             // Online-now counting stays against every alive region,
@@ -1626,161 +1636,197 @@ namespace OpenSim.Server.Handlers.WebInterface
                 }
             }
 
-            int totalAccounts = 0;
-            int newAccounts7d = 0;
-            if (m_UserAccountService != null)
+            // Written for two readers: somebody who has never seen a virtual world, and somebody coming from Second Life.
+            // The photo and the invitation first, then places, then what each of the two needs to know. Figures about
+            // the grid are on Status, Economy and Features; the staff list is on About.
+            bool showSecondLife = GetSetting("HomeSecondLife", "true") == "true";
+
+            StringBuilder hero = new StringBuilder("<div class=\"hero-say\"><h1>");
+            hero.Append(Html(GetTextSetting("HomeHeadline", DefaultHomeHeadline))).Append("</h1><p>")
+                .Append(Html(GetTextSetting("HomeIntro", string.Format(DefaultHomeIntro, gridName)))).Append("</p><div class=\"cta-row\">");
+            if (session != null)
+                hero.Append("<a class=\"cta-primary\" href=\"").Append(BasePath).Append("/dashboard\">Go to your account</a>");
+            else if (allowRegistration)
+                hero.Append("<a class=\"cta-primary\" href=\"").Append(BasePath).Append("/register\">Create a free account</a>");
+            if (showSecondLife)
+                hero.Append("<a class=\"cta-secondary\" href=\"#second-life\">I'm coming from Second Life</a>");
+            hero.Append("</div>");
+            if (regions.Count > 0)
             {
-                totalAccounts = GetCachedTotalAccountCount();
-                long cutoff = DateTimeOffset.UtcNow.AddDays(-7).ToUnixTimeSeconds();
-                newAccounts7d = m_UserAccountService.GetUserAccountsWhere(UUID.Zero, "Created > " + cutoff).Count;
+                hero.Append("<p class=\"hero-now\"><b>Open now.</b> ");
+                if (onlineNow > 0)
+                    hero.Append(onlineNow.ToString("N0")).Append(onlineNow == 1 ? " person is" : " people are").Append(" online, and there ");
+                else
+                    hero.Append("There ");
+                hero.Append(regions.Count == 1 ? "is 1 region" : "are " + regions.Count.ToString("N0") + " regions").Append(" to visit.</p>");
             }
+            hero.Append("</div>");
 
-            // Page order (2026-10-01 restructure): hook (stats, free-
-            // Homestead banner, busiest-right-now) -> the pitch (feature
-            // cards - what you're actually getting) -> trust (gallery,
-            // team, testimonials - proof backing up the pitch you just
-            // read, not proof shown before you knew what it was proving)
-            // -> proof of activity (classifieds/economy, events, news) ->
-            // CTA -> utility (Hypergrid Address, for a completely
-            // different audience - an existing OpenSim user who doesn't
-            // need convincing - so it no longer interrupts the one
-            // continuous argument being made to a brand-new visitor).
             StringBuilder sb = new StringBuilder();
-            sb.Append("<h1>").Append(Html(gridName)).Append("</h1>");
             sb.Append(RenderAnnouncement());
-            sb.Append("<p class=\"tagline-lead\">").Append(tagline).Append("</p>");
 
-            sb.Append("<div class=\"home-live-strip\">");
-            sb.Append("<span class=\"home-online-badge\">&#9679; Online</span>");
-            if (m_GridUserService != null)
-                sb.Append("<span>").Append(onlineNow.ToString("N0")).Append(" online now</span>");
-            sb.Append("<span>").Append(regions.Count.ToString("N0")).Append(" regions to explore</span>");
-            if (totalAccounts > 0)
-                sb.Append("<span>").Append(totalAccounts.ToString("N0")).Append(" residents strong</span>");
-            if (newAccounts7d > 0)
-                sb.Append("<span>+").Append(newAccounts7d.ToString("N0")).Append(" new this week</span>");
-            sb.Append("</div>");
-
-            // Pulled out of the feature-card grid (2026-10-01) - this is
-            // the single best acquisition hook on the page and was
-            // getting lost as just tile #1 among nine identically-styled
-            // cards. Now its own banner, right under the live stats,
-            // before a visitor has even reached the pitch. Which region
-            // type (if any) and whether to show it at all are both
-            // grid-owner choices - see GetFreeFirstRegionOfferType's own
+            // A free first region is the best offer a grid can make a newcomer - see GetFreeFirstRegionOfferType's own
             // comment and Admin > Grid Settings > Economy.
             var freeRegionOffer = GetFreeFirstRegionOfferType(session?.PrincipalID ?? UUID.Zero);
             if (freeRegionOffer != null)
             {
                 string freeRegionType = freeRegionOffer.Value.RegionType;
-                string freeRegionSubtext = freeRegionOffer.Value.IsRecurring
-                        ? "New residents get the first period free - renews at the regular price after that."
-                        : "New residents get one " + freeRegionType + " region on us - no recurring fee, ever.";
-                sb.Append("<div class=\"content-card\" style=\"display:flex;align-items:center;gap:16px;border-left:4px solid var(--accent);\">")
-                  .Append("<div class=\"icon-badge\" style=\"width:52px;height:52px;font-size:1.4em;flex:0 0 auto;\"><i class=\"bi bi-gift ic-green\"></i></div>")
-                  .Append("<div><h2 style=\"margin:0 0 4px;\">Your First ").Append(Html(freeRegionType)).Append(" Is Free</h2>")
-                  .Append("<p style=\"margin:0;\">").Append(Html(freeRegionSubtext)).Append(" ")
-                  .Append("<a href=\"").Append(BasePath).Append("/store\">Claim yours &rarr;</a></p></div></div>");
+                sb.Append("<div class=\"content-card\"><h2>Your first ").Append(Html(freeRegionType)).Append(" is free</h2><p>")
+                  .Append(freeRegionOffer.Value.IsRecurring
+                        ? "New residents get the first period free. After that it renews at the regular price."
+                        : "New residents get one " + Html(freeRegionType) + " region from us, with no recurring fee.")
+                  .Append(" <a href=\"").Append(BasePath).Append("/store\">Claim yours</a></p></div>");
             }
 
-            if (showBusiestRegions && busiestRegions.Count > 0)
-            {
-                sb.Append("<div class=\"content-card\"><h2><i class=\"bi bi-people ic-pink\"></i> Popular Regions</h2><ul class=\"busiest-regions-list\">");
-                foreach ((GridRegion region, int count) in busiestRegions)
-                {
-                    string hopUrl = "secondlife:///app/teleport/" + Uri.EscapeDataString(region.RegionName) + "/128/128/25";
-                    sb.Append("<li>").Append(count).Append(count == 1 ? " person in " : " people in ")
-                      .Append("<a href=\"").Append(Html(hopUrl)).Append("\">").Append(Html(region.RegionName)).Append("</a></li>");
-                }
-                sb.Append("</ul></div>");
-            }
+            // With four photos or more, the last one goes beside the newcomers' section instead of among the places.
+            List<GalleryEntry> photos = EnabledGalleryEntries();
+            GalleryEntry aside = photos.Count > 3 ? photos[photos.Count - 1] : null;
+            if (aside != null)
+                photos.Remove(aside);
+            sb.Append(RenderHomePlaces(photos, busiestRegions));
 
-            // The pitch - moved up (2026-10-01) to come before the trust
-            // section below, not after it. Proof is more convincing once
-            // the visitor already knows what it's proof OF.
-            sb.Append("<h2>Why ").Append(Html(gridName)).Append("?</h2><div class=\"widget-grid\">");
-            AppendFeatureCard(sb, "bi-cash-coin", "ic-green", "Built-In Economy", "No setup required",
-                    "A real currency ledger with buy/sell and group treasuries, ready out of the box.");
-            AppendFeatureCard(sb, "bi-globe2", "ic-cyan", "Hypergrid Ready", "Explore beyond this grid",
-                    "Open, standards-based teleporting to other OpenSimulator grids.");
-            AppendFeatureCard(sb, "bi-people", "ic-pink", "Active Community", "See what's happening",
-                    "Live events, classifieds, and grid-wide search across every region.");
-            AppendFeatureCard(sb, "bi-shield-check", "ic-blue", "Safe & Moderated", "Built in, not bolted on",
-                    "Native mute list, grid-wide viewer bans, and in-viewer abuse reporting with a web admin queue.");
-            AppendFeatureCard(sb, "bi-building", "ic-amber", "Room to Build", "For creators, not just visitors",
-                    "Larger-than-standard VarRegions with no sim-crossing stutter, mesh uploads, full LSL/OSSL scripting.");
-            AppendFeatureCard(sb, "bi-display", "ic-purple", "Runs From a Browser", "No viewer required for the basics",
-                    "Search, events, classifieds, your store listings, account and land - all reachable without logging in-world.");
-            AppendFeatureCard(sb, "bi-mic", "ic-cyan", "Voice Built In", "Talk, don't just type",
-                    "In-world voice chat works out of the box, region and parcel-aware, no extra setup.");
-            AppendFeatureCard(sb, "bi-geo-alt", "ic-amber", "Get Your Own Region", "Land ownership in minutes",
-                    "Order a full region self-service from the Store - it's provisioned and online automatically, no waiting on an admin.");
-            AppendFeatureCard(sb, "bi-megaphone", "ic-pink", "We Actually Listen", "Feedback that goes somewhere",
-                    "A real suggestion box and support queue an admin reads - not a dead mailbox.");
-            sb.Append("</div>");
+            sb.Append("<section class=\"home-section home-split").Append(aside == null ? " no-photo" : string.Empty).Append("\" id=\"new\">");
+            if (aside != null)
+                sb.Append("<img src=\"").Append(GalleryPhotoUrl(aside)).Append("\" alt=\"").Append(Html(aside.Caption)).Append("\" loading=\"lazy\">");
+            sb.Append("<div><h2>Never tried a virtual world?</h2><p class=\"tagline-lead\">It isn't a game you can lose. You have an avatar, ")
+              .Append("you go places, and you do what you like with the people you meet.</p><dl>")
+              .Append("<dt>Look around</dt><dd>Walk, fly or teleport between places other people have made.</dd>")
+              .Append("<dt>Talk to someone</dt><dd>Chat by text, or use voice if you have a microphone.</dd>")
+              .Append("<dt>Make something</dt><dd>Building happens in the world itself, so you can try it with friends around you.</dd></dl></div></section>");
 
-            // Trust cluster - moved here (2026-10-01), right after the pitch
-            // instead of before it. Backs up the claims just made with real
-            // proof (what it looks like, who's behind it, what residents
-            // actually say) rather than showing proof before stating a claim.
-            sb.Append(RenderGridGalleryShowcase());
-            sb.Append(RenderGridTeam());
+            if (session == null && allowRegistration)
+                sb.Append("<section class=\"home-section home-steps\" id=\"start\"><h2>Three steps to get in</h2><ol>")
+                  .Append("<li><strong>Create your account</strong>Pick a name and a password. It's free, and email is optional.</li>")
+                  .Append("<li><strong>Install a viewer</strong>The viewer is the program that shows you the world. <a href=\"")
+                  .Append(BasePath).Append("/viewers\">We help you get one and set it up.</a></li>")
+                  .Append("<li><strong>Log in</strong>Look around and say hello. If you get stuck, <a href=\"")
+                  .Append(BasePath).Append("/help\">help is here</a>.</li></ol><a class=\"cta-primary\" href=\"")
+                  .Append(BasePath).Append("/register\">Create a free account</a></section>");
+
+            if (showSecondLife)
+                sb.Append(RenderHomeSecondLife());
+
             sb.Append(RenderTestimonials());
 
-            string news = RenderNewsFeed(5);
-            if (!string.IsNullOrEmpty(news))
-                sb.Append("<div class=\"content-card\">").Append(news).Append("</div>");
-
-            // Events + Classifieds paired (2026-10-01) - both are "what's
-            // going on right now" content, same visual treatment as the
-            // Hypergrid/Economy pairing below.
+            string news = RenderNewsFeed(3);
             string events = RenderUpcomingEvents(5);
             string classifieds = RenderFeaturedClassifieds(6);
-            if (!string.IsNullOrEmpty(events) || !string.IsNullOrEmpty(classifieds))
+            if (news.Length + events.Length + classifieds.Length > 0)
             {
                 sb.Append("<div class=\"home-2col\">");
-                if (!string.IsNullOrEmpty(events))
-                    sb.Append("<div class=\"content-card home-2col-wide\">").Append(events).Append("</div>");
-                if (!string.IsNullOrEmpty(classifieds))
-                    sb.Append("<div class=\"content-card\">").Append(classifieds).Append("</div>");
+                foreach (string part in new[] { news, events, classifieds })
+                {
+                    if (part.Length > 0)
+                        sb.Append("<div class=\"content-card\">").Append(part).Append("</div>");
+                }
                 sb.Append("</div>");
             }
 
-            // Hypergrid Address + Confluence Economy paired (2026-10-01) -
-            // Hypergrid Address itself stays near the bottom, not the
-            // middle of the pitch, since it's for a completely different
-            // audience (an existing OpenSim user who already has a
-            // viewer/account elsewhere and doesn't need convincing), not
-            // the brand-new visitor everything above it is written for.
-            // Same loginUri HandleViewers already computes, not a second
-            // value that could drift.
-            string loginUri = string.IsNullOrEmpty(m_publicBaseUrl) ? string.Empty : m_publicBaseUrl + "/";
-            string economy = RenderEconomyStats();
-            if (!string.IsNullOrEmpty(loginUri) || !string.IsNullOrEmpty(economy))
+            if (!string.IsNullOrEmpty(m_publicBaseUrl))
+                sb.Append("<p class=\"tagline-lead\">Already have an account on another OpenSim grid? Teleport in with this address: <strong>")
+                  .Append(Html(m_publicBaseUrl + "/")).Append("</strong></p>");
+
+            WritePage(request, response, gridName, sb.ToString(), hero.ToString());
+        }
+
+        private const string DefaultHomeHeadline = "Come in and make yourself at home.";
+        // {0} is the grid's name.
+        private const string DefaultHomeIntro = "{0} is a free 3D world built by the people who live in it. Meet friends, "
+                + "explore, and make a place that's yours. No experience needed.";
+
+        // How many gallery photos the home page shows as places: one large, the others beside and below it.
+        private const int HomePlacesCount = 5;
+
+        private List<GalleryEntry> EnabledGalleryEntries() => LoadGalleryEntries()
+                .Where(e => e.Enabled && File.Exists(Path.Combine(GridGalleryDirectory, e.FileName)))
+                .OrderBy(e => e.SortOrder).ThenBy(e => e.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+        private static string GalleryPhotoUrl(GalleryEntry entry) =>
+                BasePath + "/gallery-photos/" + Html(Uri.EscapeDataString(entry.FileName));
+
+        // The home page's pictures: the enabled photos of the homepage gallery (Admin > Grid Settings), in its order.
+        private string RenderHomePlaces(List<GalleryEntry> photos, List<(GridRegion Region, int Count)> busiest)
+        {
+            if (photos.Count == 0 && busiest.Count == 0)
+                return string.Empty;
+
+            StringBuilder sb = new StringBuilder("<section class=\"home-section\" id=\"places\"><h2>Places to go</h2>");
+            sb.Append("<p class=\"tagline-lead\">");
+            if (busiest.Count > 0)
             {
-                sb.Append("<div class=\"home-2col\">");
-                if (!string.IsNullOrEmpty(loginUri))
-                    sb.Append("<div class=\"content-card home-2col-wide\"><h2><i class=\"bi bi-signpost-2 ic-cyan\"></i> Hypergrid Address</h2>")
-                      .Append("<p>Already have a viewer or an account on another OpenSim grid? Paste this into your map/search bar to teleport straight in.</p>")
-                      .Append("<form onsubmit=\"return false;\"><input type=\"text\" value=\"").Append(Html(loginUri))
-                      .Append("\" readonly onclick=\"this.select()\"></form></div>");
-                if (!string.IsNullOrEmpty(economy))
-                    sb.Append("<div class=\"content-card\">").Append(economy).Append("</div>");
+                sb.Append("There are people in ");
+                for (int i = 0; i < busiest.Count; i++)
+                {
+                    if (i > 0)
+                        sb.Append(i == busiest.Count - 1 ? " and " : ", ");
+                    sb.Append("<a href=\"").Append(Html("secondlife:///app/teleport/" + Uri.EscapeDataString(busiest[i].Region.RegionName) + "/128/128/25"))
+                      .Append("\">").Append(Html(busiest[i].Region.RegionName)).Append("</a>");
+                }
+                sb.Append(" right now. ");
+            }
+            sb.Append("<a href=\"").Append(BasePath).Append("/destinations\">See all destinations</a></p>");
+
+            if (photos.Count > 0)
+            {
+                sb.Append("<div class=\"places\">");
+                foreach (GalleryEntry photo in photos.Take(HomePlacesCount))
+                {
+                    sb.Append("<a class=\"place\" href=\"").Append(BasePath).Append("/destinations\"><img src=\"").Append(GalleryPhotoUrl(photo))
+                      .Append("\" alt=\"").Append(string.IsNullOrEmpty(photo.Caption) ? "A place in-world" : string.Empty).Append("\" loading=\"lazy\">");
+                    if (!string.IsNullOrEmpty(photo.Caption))
+                        sb.Append("<span>").Append(Html(photo.Caption)).Append("</span>");
+                    sb.Append("</a>");
+                }
                 sb.Append("</div>");
             }
+            return sb.Append("</section>").ToString();
+        }
 
-            // CTA - bottom of the page (2026-10-01), after every other
-            // section instead of before Hypergrid Address.
-            if (allowRegistration)
-                sb.Append("<div class=\"content-card\" style=\"text-align:center;\"><h2>Ready to join ")
-                  .Append(Html(gridName)).Append("?</h2><div class=\"cta-row\" style=\"justify-content:center;\">")
-                  .Append("<a href=\"").Append(BasePath).Append("/register\" class=\"cta-primary\">Create a Free Account</a>")
-                  .Append("</div></div>");
+        // What somebody leaving Second Life asks first. The rows here are true of any grid on this software; what a grid
+        // charges or gives (uploads, an allowance) is the owner's to state, one "Title | text" line each in
+        // Admin > Grid Settings > Home Page, because region settings are not visible from here.
+        private string RenderHomeSecondLife()
+        {
+            StringBuilder sb = new StringBuilder("<section class=\"home-section\" id=\"second-life\"><h2>Coming from Second Life?</h2>");
+            sb.Append("<p class=\"tagline-lead\">Most of what you know still works here. This is what stays the same, and what you'll leave behind.</p>");
+            sb.Append("<table class=\"facts\"><tbody>");
+            AppendFact(sb, "Your viewer", "Firestorm works here too. You need its OpenSim build. <a href=\"" + BasePath + "/viewers\">Get it and add our grid</a>");
+            AppendFact(sb, "Building and scripting", "Prims, mesh and LSL scripts, as you're used to.");
 
-            sb.Append("<p><a href=\"").Append(BasePath).Append("/viewers\">Get a viewer &rarr;</a> &middot; ")
-              .Append("<a href=\"").Append(BasePath).Append("/features\">See all features &rarr;</a></p>");
+            foreach (string line in GetSetting("HomeSecondLifeFacts", string.Empty).Split('\n'))
+            {
+                int bar = line.IndexOf('|');
+                if (bar > 0 && line.Substring(bar + 1).Trim().Length > 0)
+                    AppendFact(sb, Html(line.Substring(0, bar).Trim()), Html(line.Substring(bar + 1).Trim()));
+            }
 
-            WritePage(request, response, gridName, sb.ToString());
+            StoreCatalogItem cheapest = null;
+            try
+            {
+                cheapest = m_StoreService?.GetActiveCatalogItems()
+                        .Where(i => i.ItemType == "RegionOrder" && i.PriceConfluence > 0)
+                        .OrderBy(i => i.PriceConfluence).FirstOrDefault();
+            }
+            catch (Exception e)
+            {
+                m_log.WarnFormat("[WEBINTERFACE]: Could not read the store for the home page: {0}", e.Message);
+            }
+            if (cheapest != null)
+                AppendFact(sb, "Your own region", "From " + Html(m_currencySymbol) + " " + cheapest.PriceConfluence.ToString("N0")
+                        + (cheapest.DurationDays > 0 ? " for " + cheapest.DurationDays + " days" : string.Empty)
+                        + ". You order it in the store and it is set up for you. <a href=\"" + BasePath + "/store\">See regions and prices</a>");
+
+            AppendFact(sb, "Your inventory", "It stays in Second Life, and so does your account. Things you made entirely yourself can be exported and uploaded here.");
+            sb.Append("</tbody></table><p class=\"news-meta\">Second Life is a trademark of Linden Research, Inc. ")
+              .Append(Html(GetSetting("GridName", m_gridName))).Append(" is not affiliated with Linden Research.</p></section>");
+            return sb.ToString();
+        }
+
+        // Both arguments are HTML.
+        private static void AppendFact(StringBuilder sb, string title, string text)
+        {
+            sb.Append("<tr><th scope=\"row\">").Append(title).Append("</th><td>").Append(text).Append("</td></tr>");
         }
 
         // The in-viewer login splash screen - see [GridInfoService] "welcome" in
@@ -1979,38 +2025,12 @@ namespace OpenSim.Server.Handlers.WebInterface
         // folder (caption/order/enable per file), so populating captions
         // doesn't need shell/RDP access, only dropping the image files
         // themselves does - see HandleAdminSettingsGallery.
-        private string RenderGridGalleryShowcase()
-        {
-            List<GalleryEntry> entries = LoadGalleryEntries()
-                    .Where(e => e.Enabled && File.Exists(Path.Combine(GridGalleryDirectory, e.FileName)))
-                    .OrderBy(e => e.SortOrder).ThenBy(e => e.FileName, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-            if (entries.Count == 0)
-                return string.Empty;
-
-            StringBuilder sb = new StringBuilder();
-            sb.Append("<style>.gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;}" +
-                    ".gallery-item{border-radius:8px;overflow:hidden;background:var(--card-bg);}" +
-                    ".gallery-item img{width:100%;height:160px;object-fit:cover;display:block;}" +
-                    ".gallery-item .gallery-caption{padding:8px 10px;font-size:13px;color:var(--muted);}</style>");
-            sb.Append("<div class=\"content-card\"><h2><i class=\"bi bi-images ic-pink\"></i> See the World</h2><div class=\"gallery-grid\">");
-            foreach (GalleryEntry entry in entries)
-            {
-                sb.Append("<div class=\"gallery-item\"><img src=\"").Append(BasePath).Append("/gallery-photos/")
-                  .Append(Html(Uri.EscapeDataString(entry.FileName))).Append("\" alt=\"").Append(Html(entry.Caption)).Append("\">");
-                if (!string.IsNullOrEmpty(entry.Caption))
-                    sb.Append("<div class=\"gallery-caption\">").Append(Html(entry.Caption)).Append("</div>");
-                sb.Append("</div>");
-            }
-            sb.Append("</div></div>");
-            return sb.ToString();
-        }
-
         private string RenderWelcomeSlideshow()
         {
             List<string> photos = GetWelcomePhotoFiles();
+            // Without splash photos, the photo the rest of the site uses.
             if (photos.Count == 0)
-                return string.Empty;
+                return "<div class=\"welcome-bg-layer\"" + HeroPhotoStyle + "></div><div class=\"welcome-bg-overlay\"></div>";
 
             StringBuilder sb = new StringBuilder();
             sb.Append("<div class=\"welcome-bg-layer\" id=\"welcome-bg-a\" style=\"opacity:1;background-image:url('")
@@ -2109,9 +2129,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // order alone decides which one is "on top" while both
                 // happen to be visible mid-fade - deliberately left
                 // implicit rather than juggling z-index between them.
-                ".welcome-bg-layer{position:fixed;inset:0;z-index:-2;background-size:cover;" +
+                ".welcome-bg-layer{position:fixed;inset:0;z-index:-2;background-color:var(--bg);background-size:cover;" +
                 "background-position:center;transition:opacity 1.2s ease;}" +
-                ".welcome-bg-overlay{position:fixed;inset:0;z-index:-2;background:rgba(0,0,0,.28);}" +
+                ".welcome-bg-overlay{position:fixed;inset:0;z-index:-2;background:rgba(7,11,31,.4);}" +
                 // Branded top bar - grid identity/tagline left, live "this
                 // grid is alive" stats and the join CTA right, replacing the
                 // earlier centered title-over-photo treatment (redundant
@@ -2130,14 +2150,14 @@ namespace OpenSim.Server.Handlers.WebInterface
                 "color:#e8eaed;text-shadow:0 1px 3px rgba(0,0,0,.6);}" +
                 ".welcome-online-badge{display:inline-flex;align-items:center;gap:6px;color:var(--success);" +
                 "font-weight:700;}" +
-                ".welcome-join-cta{display:inline-block;background:var(--accent);color:#fff;" +
+                ".welcome-join-cta{display:inline-block;background:var(--dawn);color:var(--dawn-ink);text-shadow:none;" +
                 "text-decoration:none;font-weight:700;padding:8px 18px;border-radius:40px;" +
-                "text-transform:uppercase;font-size:12px;letter-spacing:.3px;}" +
-                ".welcome-join-cta:hover{background:var(--accent-dark);color:#fff;text-decoration:none;}" +
+                "font-size:14px;}" +
+                ".welcome-join-cta:hover{filter:brightness(1.08);color:var(--dawn-ink);text-decoration:none;}" +
                 // News ticker - several headlines in one compact bar rather
                 // than a single boxed announcement.
                 ".welcome-ticker{display:flex;align-items:center;gap:14px;max-width:1300px;margin:0 auto;" +
-                "padding:8px 24px;background:rgba(21,24,29,.7);border-top:1px solid rgba(255,255,255,.08);" +
+                "padding:8px 24px;background:rgba(12,18,48,.72);border-top:1px solid rgba(255,255,255,.08);" +
                 "border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap;}" +
                 ".welcome-ticker-label{color:var(--accent-bright);font-weight:800;font-size:11.5px;" +
                 "letter-spacing:.5px;flex-shrink:0;}" +
@@ -2154,8 +2174,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // rounded, shadowed) and osloginscreen's .boxtext, adapted to
                 // this site's own dark palette instead of copying their
                 // literal colors.
-                ".welcome-box{background:rgba(21,24,29,.86);border:1px solid rgba(255,255,255,.08);" +
-                "border-radius:8px;padding:18px 20px;backdrop-filter:blur(3px);" +
+                ".welcome-box{background:rgba(12,18,48,.86);border:1px solid rgba(255,255,255,.08);" +
+                "border-radius:14px;padding:18px 20px;backdrop-filter:blur(3px);" +
                 "box-shadow:0 8px 24px rgba(0,0,0,.45);}" +
                 ".welcome-2col>.welcome-box{flex:1 1 320px;}" +
                 ".welcome-2col>.welcome-box-wide{flex:2 1 420px;}" +
@@ -2283,7 +2303,15 @@ namespace OpenSim.Server.Handlers.WebInterface
             StringBuilder sb = new StringBuilder();
             sb.Append("<h1>Get a Viewer</h1>");
             sb.Append("<p>").Append(Html(gridName)).Append(" runs on OpenSimulator, which works with Second Life-compatible ")
-              .Append("viewers. Download one below, then add our grid using the login URI shown here.</p>");
+              .Append("viewers. A viewer is the program that shows you the world.</p>");
+
+            sb.Append("<section class=\"home-steps\"><h2>New to this? Start with Firestorm</h2><ol>")
+              .Append("<li><strong>Download and install it</strong>Pick Firestorm for your computer from the list below. It has to be the build for OpenSim.</li>")
+              .Append("<li><strong>Add our grid</strong>In Firestorm open Preferences, then OpenSim, choose Add new grid and paste the login URI from this page.</li>")
+              .Append("<li><strong>Log in</strong>Choose ").Append(Html(gridName)).Append(" in the grid list on the login screen, then type the name and password you signed up with.</li></ol>");
+            if (GetSession(request) == null && GetSetting("AllowRegistration", "true") == "true")
+                sb.Append("<a class=\"cta-primary\" href=\"").Append(BasePath).Append("/register\">No account yet? Create one</a>");
+            sb.Append("</section>");
 
             sb.Append("<h2>Login URI</h2>");
             sb.Append("<form onsubmit=\"return false;\"><label>Add this to your viewer's grid manager<br/>")
@@ -2515,9 +2543,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".guide-brand{font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px;}" +
                 ".guide-nav-tabs{display:flex;background:var(--input-bg);padding:2px;border-radius:6px;gap:2px;}" +
                 ".guide-nav-btn{background:transparent;border:none;color:var(--muted);padding:4px 10px;" +
-                "border-radius:4px;cursor:pointer;font-size:11px;text-transform:uppercase;letter-spacing:.5px;" +
+                "border-radius:4px;cursor:pointer;font-size:11px;" +
                 "font-family:inherit;}" +
-                ".guide-nav-btn.active{background:var(--accent);color:#fff;font-weight:600;}" +
+                ".guide-nav-btn.active{background:var(--dawn);color:var(--dawn-ink);font-weight:600;}" +
                 ".guide-view-section{display:none;}" +
                 ".guide-view-section.active{display:block;}" +
                 ".guide-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;}" +
@@ -2539,7 +2567,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".guide-btn-tp{margin-top:auto;display:block;text-align:center;background:var(--input-bg);" +
                 "color:var(--text);text-decoration:none;padding:5px;border-radius:4px;font-size:11px;" +
                 "border:1px solid var(--border);}" +
-                ".guide-btn-tp:hover{background:var(--accent);color:#fff;border-color:var(--accent);text-decoration:none;}" +
+                ".guide-btn-tp:hover{background:var(--dawn);color:var(--dawn-ink);border-color:var(--accent);text-decoration:none;}" +
                 ".guide-empty{text-align:center;color:var(--muted);padding:40px;font-style:italic;}" +
                 "</style>";
 
@@ -2965,15 +2993,15 @@ namespace OpenSim.Server.Handlers.WebInterface
             sb.Append("<link rel=\"stylesheet\" href=\"/static/leaflet.css\">");
             sb.Append("<style>#worldMap{width:100%;height:640px;border-radius:8px;border:1px solid var(--border);background:#0a0a0a;}" +
                     ".region-popup h3{margin:0 0 6px;font-size:14px;}" +
-                    ".region-popup .wm-meta{color:var(--muted);font-size:12px;margin:0 0 4px;}" +
-                    ".region-popup a.wm-tp{display:inline-block;background:var(--accent);color:#fff;padding:6px 14px;" +
-                    "border-radius:40px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;margin-top:6px;}" +
-                    ".region-popup a.wm-tp:hover{background:var(--accent-dark);text-decoration:none;}" +
+                    ".region-popup .wm-meta{color:var(--muted);font-size:14.5px;margin:0 0 4px;}" +
+                    ".region-popup a.wm-tp{display:inline-block;background:var(--dawn);color:var(--dawn-ink);padding:6px 14px;" +
+                    "border-radius:40px;font-size:14.5px;font-weight:700;margin-top:6px;}" +
+                    ".region-popup a.wm-tp:hover{filter:brightness(1.08);text-decoration:none;}" +
                     ".leaflet-popup-content-wrapper{background:var(--card-bg);color:var(--text);border-radius:8px;}" +
                     ".leaflet-popup-tip{background:var(--card-bg);}" +
                     ".map-toolbar{display:flex;align-items:center;gap:16px;margin:0 0 10px;flex-wrap:wrap;}" +
                     "#mapSearch{max-width:260px;margin:0;}" +
-                    ".map-toolbar label{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--muted);margin:0;}" +
+                    ".map-toolbar label{display:flex;align-items:center;gap:6px;font-size:15.5px;font-weight:600;color:var(--muted);margin:0;}" +
                     ".map-toolbar label input{width:auto;margin:0;}" +
                     "</style>");
             sb.Append("<div class=\"map-toolbar\">")
@@ -5405,77 +5433,45 @@ namespace OpenSim.Server.Handlers.WebInterface
         private void HandleFeatures(IOSHttpRequest request, IOSHttpResponse response)
         {
             StringBuilder sb = new StringBuilder();
-            sb.Append("<h1><i class=\"bi bi-stars ic-purple\"></i> Grid Features</h1>");
-            sb.Append("<p>Confluence runs on OpenSimulator, extended with a set of natively-built systems ")
-              .Append("(not addon modules) covering currency, marketplace, search, moderation, and grid administration.</p>");
+            sb.Append("<h1>What you can do here</h1>");
+            sb.Append("<p class=\"tagline-lead\">Go places, meet people, make things. If you run a grid yourself, the technical details are further down.</p>");
 
-            // Platform Overview table - same shape as OpenSim-Grid-Interface's
-            // features.php ("Supported Viewers"/"Main Simulator"/"Main
-            // Version" rows), but every value here is either a compile-time
-            // constant already used elsewhere on this page (VersionInfo) or
-            // the same viewer list HandleViewers already publishes, not a
-            // second hand-typed copy that could drift out of sync.
-            sb.Append("<div class=\"content-card\"><h2><i class=\"bi bi-activity ic-amber\"></i> Platform Overview</h2>")
-              .Append("<table><tbody>")
-              .Append("<tr><th>Supported Viewers</th><td>").Append(Html(string.Join(", ", DesktopViewers.Select(v => v.Name)))).Append("</td></tr>")
-              .Append("<tr><th>Core Platform</th><td>OpenSimulator (Confluence build)</td></tr>")
-              .Append("<tr><th>Core Version</th><td><span title=\"commit ").Append(global::OpenSim.VersionInfo.BuildCommitHash).Append("\">")
-              .Append(global::OpenSim.VersionInfo.DisplayVersionNumber).Append("</span></td></tr>")
-              .Append("<tr><th>Physics Engines</th><td>").Append(Html(AvailablePhysicsEngines())).Append("</td></tr>")
-              .Append("</tbody></table></div>");
-
-            sb.Append("<h2><i class=\"bi bi-activity ic-amber\"></i> Live Grid Snapshot</h2><div class=\"stats-grid\">");
-            if (m_GridService != null)
+            // For visitors first, in their words. What a grid owner wants to know about the platform follows below.
+            sb.Append("<div class=\"feature-grid-3\">");
+            AppendIconFeatureCard(sb, "globe-americas", "ic-cyan", "Explore", new[]
             {
-                // FilterListedRegions on top of the usual alive-probe -
-                // this whole snapshot is public-facing, so an owner's
-                // Unlisted opt-out applies to every figure here (region
-                // count, area, largest-region) same as the map/tables.
-                List<GridRegion> regions = FilterListedRegions(FilterOnlineRegions(
-                        m_GridService.GetRegionRange(UUID.Zero, 0, 2000000, 0, 2000000)));
-                long totalAreaSqm = 0;
-                int hgOpenCount = 0;
-                long largestRegionSqm = 0;
-                foreach (GridRegion region in regions)
-                {
-                    long areaSqm = (long)region.RegionSizeX * region.RegionSizeY;
-                    totalAreaSqm += areaSqm;
-                    if (areaSqm > largestRegionSqm)
-                        largestRegionSqm = areaSqm;
-                    if (m_RegionHGService == null || m_RegionHGService.IsRegionOpen(region.RegionID))
-                        hgOpenCount++;
-                }
-                AppendStat(sb, "Regions Online", regions.Count.ToString(), totalAreaSqm.ToString("N0") + " m² total");
-                AppendStat(sb, "Hypergrid-Open Regions", hgOpenCount + " / " + regions.Count, "Travel here from other OpenSim grids");
-                AppendStat(sb, "Largest Region", largestRegionSqm.ToString("N0") + " m²", largestRegionSqm > 256 * 256 ? "VarRegion in use" : "Standard region size");
+                ("Teleport", true, "Pick a place on the map or the destinations page and you are there"),
+                ("Other grids", true, "Visit other OpenSim worlds with the same avatar, and come back"),
+                ("Room to move", true, "Large regions to sail, drive or fly across without a border in the way")
+            });
+            AppendIconFeatureCard(sb, "chat-dots", "ic-blue", "Meet people", new[]
+            {
+                ("Chat and voice", true, "Type, or talk if you have a microphone"),
+                ("Friends and groups", true, "See who is around, send messages, and join groups that share an interest"),
+                ("Peace and quiet", true, "Mute anybody you like, and report abuse from your viewer")
+            });
+            AppendIconFeatureCard(sb, "hammer", "ic-amber", "Make things", new[]
+            {
+                ("Build in-world", true, "Shape objects right where you stand, alone or with friends"),
+                ("Bring your own work", true, "Upload images, sounds, animations and mesh"),
+                ("Scripts", true, "Make things move and react with LSL, the language Second Life uses")
+            });
+            if (m_StoreService != null || m_MarketplaceListingsService != null)
+            {
+                List<(string, bool, string)> shopping = new List<(string, bool, string)>();
+                if (m_MarketplaceListingsService != null)
+                    shopping.Add(("Marketplace", true, "Buy and sell from this website, with delivery to your inventory"));
+                if (m_StoreService != null)
+                    shopping.Add(("A region of your own", true, "Order one in the store and it is set up for you"));
+                AppendIconFeatureCard(sb, "bag", "ic-pink", "Shop and settle in", shopping.ToArray());
             }
-            if (m_UserAccountService != null)
-                AppendStat(sb, "Registered Residents", GetCachedTotalAccountCount().ToString(), string.Empty);
-            // Real gap vs. OpenSim-Grid-Interface's features.php ("Main
-            // Simulator"/"Main Version" table row) - OpenSim.Framework.
-            // VersionInfo is the same compile-time constant the console
-            // banner and login response already report, not a guess.
-            AppendStat(sb, "OpenSimulator Version", global::OpenSim.VersionInfo.DisplayVersionNumber, "Core platform");
             sb.Append("</div>");
 
-            // Open-source repos - real URLs pulled from this checkout's own
-            // git remotes (git remote -v), not hand-typed, so they can't
-            // drift from the actual project. OGI is credited as the
-            // optional swap-out web interface, matching the "not required"
-            // framing already used for it in Platform Capabilities below.
-            sb.Append("<h2><i class=\"bi bi-github ic-purple\"></i> Open Source</h2><div class=\"feature-grid-3\">")
-              .Append("<div class=\"feature-card\"><h3><i class=\"bi bi-git ic-purple\"></i> Confluence</h3>")
-              .Append("<p>The grid engine itself - OpenSimulator core plus every natively-built system on this page (currency, search, moderation, admin).</p>")
-              .Append("<p><a href=\"https://github.com/Ramius1701/OpenSim-Confluence\" target=\"_blank\" rel=\"noopener\"><i class=\"bi bi-github ic-purple\"></i> Ramius1701/OpenSim-Confluence</a></p></div>")
-              .Append("<div class=\"feature-card\"><h3><i class=\"bi bi-layout-text-window-reverse ic-purple\"></i> Grid Web Interface</h3>")
-              .Append("<p>An optional standalone PHP web front-end for the grid - swappable, not required (this built-in WebUI ships by default).</p>")
-              .Append("<p><a href=\"https://github.com/Ramius1701/OpenSim-Grid-Interface\" target=\"_blank\" rel=\"noopener\"><i class=\"bi bi-github ic-purple\"></i> Ramius1701/OpenSim-Grid-Interface</a></p></div>")
-              .Append("<div class=\"feature-card\"><h3><i class=\"bi bi-mic ic-cyan\"></i> ConfluenceVoice</h3>")
-              .Append("<p>A Windows-native WebRTC voice backend for this grid's built-in voice chat - no Linux host or Janus Gateway required.</p>")
-              .Append("<p><a href=\"https://github.com/Ramius1701/ConfluenceVoice\" target=\"_blank\" rel=\"noopener\"><i class=\"bi bi-github ic-purple\"></i> Ramius1701/ConfluenceVoice</a></p></div>")
-              .Append("</div>");
+            AppendMembershipPerksSection(sb, GetSetting("MembershipPerksFree", string.Empty), GetSetting("MembershipPerksExtra", string.Empty));
 
-            AppendPoweredBySection(sb, GetSetting("PoweredByItems", string.Empty));
+            sb.Append("<div class=\"content-card text-center\" style=\"text-align:center;padding-top:20px;\">")
+              .Append("<p><a href=\"").Append(BasePath).Append("/viewers\"><i class=\"bi bi-display ic-amber\"></i> Get a viewer to explore</a> &middot; ")
+              .Append("<a href=\"").Append(BasePath).Append("/destinations\"><i class=\"bi bi-map ic-cyan\"></i> See where to go</a></p></div>");
 
             // Regrouped from a flat 12-item list into themed, icon-headed
             // hover-lift cards - same real capabilities as before (nothing
@@ -5587,11 +5583,73 @@ namespace OpenSim.Server.Handlers.WebInterface
             });
             sb.Append("</div>");
 
-            AppendMembershipPerksSection(sb, GetSetting("MembershipPerksFree", string.Empty), GetSetting("MembershipPerksExtra", string.Empty));
+            // Platform Overview table - same shape as OpenSim-Grid-Interface's
+            // features.php ("Supported Viewers"/"Main Simulator"/"Main
+            // Version" rows), but every value here is either a compile-time
+            // constant already used elsewhere on this page (VersionInfo) or
+            // the same viewer list HandleViewers already publishes, not a
+            // second hand-typed copy that could drift out of sync.
+            sb.Append("<div class=\"content-card\"><h2><i class=\"bi bi-activity ic-amber\"></i> Technical details</h2>")
+              .Append("<table><tbody>")
+              .Append("<tr><th>Supported Viewers</th><td>").Append(Html(string.Join(", ", DesktopViewers.Select(v => v.Name)))).Append("</td></tr>")
+              .Append("<tr><th>Core Platform</th><td>OpenSimulator (Confluence build)</td></tr>")
+              .Append("<tr><th>Core Version</th><td><span title=\"commit ").Append(global::OpenSim.VersionInfo.BuildCommitHash).Append("\">")
+              .Append(global::OpenSim.VersionInfo.DisplayVersionNumber).Append("</span></td></tr>")
+              .Append("<tr><th>Physics Engines</th><td>").Append(Html(AvailablePhysicsEngines())).Append("</td></tr>")
+              .Append("</tbody></table></div>");
 
-            sb.Append("<div class=\"content-card text-center\" style=\"text-align:center;padding-top:20px;\">")
-              .Append("<p><a href=\"").Append(BasePath).Append("/viewers\"><i class=\"bi bi-display ic-amber\"></i> Get a viewer to explore</a> &middot; ")
-              .Append("<a href=\"").Append(BasePath).Append("/destinations\"><i class=\"bi bi-map ic-cyan\"></i> See where to go</a></p></div>");
+            sb.Append("<h2><i class=\"bi bi-activity ic-amber\"></i> The grid in numbers</h2><div class=\"stats-grid\">");
+            if (m_GridService != null)
+            {
+                // FilterListedRegions on top of the usual alive-probe -
+                // this whole snapshot is public-facing, so an owner's
+                // Unlisted opt-out applies to every figure here (region
+                // count, area, largest-region) same as the map/tables.
+                List<GridRegion> regions = FilterListedRegions(FilterOnlineRegions(
+                        m_GridService.GetRegionRange(UUID.Zero, 0, 2000000, 0, 2000000)));
+                long totalAreaSqm = 0;
+                int hgOpenCount = 0;
+                long largestRegionSqm = 0;
+                foreach (GridRegion region in regions)
+                {
+                    long areaSqm = (long)region.RegionSizeX * region.RegionSizeY;
+                    totalAreaSqm += areaSqm;
+                    if (areaSqm > largestRegionSqm)
+                        largestRegionSqm = areaSqm;
+                    if (m_RegionHGService == null || m_RegionHGService.IsRegionOpen(region.RegionID))
+                        hgOpenCount++;
+                }
+                AppendStat(sb, "Regions Online", regions.Count.ToString(), totalAreaSqm.ToString("N0") + " m² total");
+                AppendStat(sb, "Hypergrid-Open Regions", hgOpenCount + " / " + regions.Count, "Travel here from other OpenSim grids");
+                AppendStat(sb, "Largest Region", largestRegionSqm.ToString("N0") + " m²", largestRegionSqm > 256 * 256 ? "VarRegion in use" : "Standard region size");
+            }
+            if (m_UserAccountService != null)
+                AppendStat(sb, "Registered Residents", GetCachedTotalAccountCount().ToString(), string.Empty);
+            // Real gap vs. OpenSim-Grid-Interface's features.php ("Main
+            // Simulator"/"Main Version" table row) - OpenSim.Framework.
+            // VersionInfo is the same compile-time constant the console
+            // banner and login response already report, not a guess.
+            AppendStat(sb, "OpenSimulator Version", global::OpenSim.VersionInfo.DisplayVersionNumber, "Core platform");
+            sb.Append("</div>");
+
+            // Open-source repos - real URLs pulled from this checkout's own
+            // git remotes (git remote -v), not hand-typed, so they can't
+            // drift from the actual project. OGI is credited as the
+            // optional swap-out web interface, matching the "not required"
+            // framing already used for it in Platform Capabilities below.
+            sb.Append("<h2><i class=\"bi bi-github ic-purple\"></i> Open Source</h2><div class=\"feature-grid-3\">")
+              .Append("<div class=\"feature-card\"><h3><i class=\"bi bi-git ic-purple\"></i> Confluence</h3>")
+              .Append("<p>The grid engine itself - OpenSimulator core plus every natively-built system on this page (currency, search, moderation, admin).</p>")
+              .Append("<p><a href=\"https://github.com/Ramius1701/OpenSim-Confluence\" target=\"_blank\" rel=\"noopener\"><i class=\"bi bi-github ic-purple\"></i> Ramius1701/OpenSim-Confluence</a></p></div>")
+              .Append("<div class=\"feature-card\"><h3><i class=\"bi bi-layout-text-window-reverse ic-purple\"></i> Grid Web Interface</h3>")
+              .Append("<p>An optional standalone PHP web front-end for the grid - swappable, not required (this built-in WebUI ships by default).</p>")
+              .Append("<p><a href=\"https://github.com/Ramius1701/OpenSim-Grid-Interface\" target=\"_blank\" rel=\"noopener\"><i class=\"bi bi-github ic-purple\"></i> Ramius1701/OpenSim-Grid-Interface</a></p></div>")
+              .Append("<div class=\"feature-card\"><h3><i class=\"bi bi-mic ic-cyan\"></i> ConfluenceVoice</h3>")
+              .Append("<p>A Windows-native WebRTC voice backend for this grid's built-in voice chat - no Linux host or Janus Gateway required.</p>")
+              .Append("<p><a href=\"https://github.com/Ramius1701/ConfluenceVoice\" target=\"_blank\" rel=\"noopener\"><i class=\"bi bi-github ic-purple\"></i> Ramius1701/ConfluenceVoice</a></p></div>")
+              .Append("</div>");
+
+            AppendPoweredBySection(sb, GetSetting("PoweredByItems", string.Empty));
 
             WritePage(request, response, PageTitle("Features"), sb.ToString());
         }
@@ -6674,7 +6732,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 return;
 
             sb.Append("<div class=\"content-card\"><h2><i class=\"bi bi-bug ic-amber\"></i> Diagnostics</h2>")
-              .Append("<p style=\"color:var(--muted);font-size:13px;\">Admin-only - the real error behind each failing service pill above. Never shown on the public Grid Status page.</p>")
+              .Append("<p style=\"color:var(--muted);font-size:15px;\">Admin-only - the real error behind each failing service pill above. Never shown on the public Grid Status page.</p>")
               .Append("<table><tbody>");
             foreach (KeyValuePair<string, string> error in s.ServiceErrors)
             {
@@ -7583,16 +7641,13 @@ namespace OpenSim.Server.Handlers.WebInterface
         private const string DashboardCss =
                 "<style>" +
                 ".card{background:transparent;border:none;box-shadow:none;padding:0;}" +
-                ".dash-head{display:flex;align-items:center;gap:10px;margin:0 0 4px;}" +
-                ".dash-head .bi{font-size:1.5em;color:var(--accent-bright);}" +
-                ".dash-head h1{margin:0;}" +
-                ".dash-sub{color:var(--muted);font-size:13.5px;margin:0 0 24px;}" +
+                ".dash-sub{color:var(--muted);font-size:15.5px;margin:0 0 24px;}" +
                 ".dash-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:0 0 20px;}" +
                 ".dash-stat{background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);" +
                 "padding:18px 20px;display:flex;align-items:center;gap:14px;box-shadow:0 8px 24px rgba(0,0,0,.35);}" +
                 ".dash-stat .bi{font-size:1.9em;}" +
                 ".dash-stat-num{font-size:1.6em;font-weight:700;color:var(--text);line-height:1.1;}" +
-                ".dash-stat-label{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px;margin-top:2px;}" +
+                ".dash-stat-label{color:var(--muted);font-size:14px;margin-top:2px;}" +
                 ".dash-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;margin:0 0 20px;align-items:start;}" +
                 ".dash-card{background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);" +
                 "padding:22px 24px;box-shadow:0 8px 24px rgba(0,0,0,.35);}" +
@@ -7600,16 +7655,16 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".dash-card-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--text);}" +
                 ".dash-card-title .bi{color:var(--accent-bright);}" +
                 ".dash-count-pill{background:var(--input-bg);color:var(--muted);border-radius:999px;" +
-                "padding:2px 11px;font-size:12px;font-weight:700;}" +
+                "padding:2px 11px;font-size:14.5px;font-weight:700;}" +
                 ".dash-info-row{display:flex;justify-content:space-between;align-items:center;gap:10px;" +
-                "padding:10px 0;border-bottom:1px solid var(--border);font-size:13.5px;}" +
+                "padding:10px 0;border-bottom:1px solid var(--border);font-size:15.5px;}" +
                 ".dash-info-row:last-of-type{border-bottom:none;}" +
                 ".dash-info-label{color:var(--muted);flex:0 0 auto;}" +
                 ".dash-info-value{color:var(--text);font-weight:600;text-align:right;}" +
                 ".dash-card-actions{display:flex;gap:10px;margin-top:16px;}" +
                 "a.dash-btn-outline{flex:1;text-align:center;border:2px solid var(--accent);color:var(--accent-bright);" +
-                "border-radius:40px;padding:9px 14px;font-size:12.5px;font-weight:700;text-transform:uppercase;" +
-                "letter-spacing:.3px;display:inline-block;}" +
+                "border-radius:40px;padding:9px 14px;font-size:14.5px;font-weight:700;" +
+                "display:inline-block;}" +
                 "a.dash-btn-outline:hover{background:var(--accent-tint);text-decoration:none;}" +
                 "a.dash-btn-outline.muted{border-color:var(--border);color:var(--muted);}" +
                 "a.dash-btn-outline.muted:hover{border-color:var(--text);color:var(--text);}" +
@@ -7619,16 +7674,16 @@ namespace OpenSim.Server.Handlers.WebInterface
                 "a.dash-link-row:hover{text-decoration:none;color:inherit;}" +
                 ".dash-link-icon{width:38px;height:38px;border-radius:9px;background:var(--input-bg);" +
                 "display:flex;align-items:center;justify-content:center;font-size:1.1em;flex:0 0 auto;}" +
-                ".dash-link-title{font-weight:700;font-size:13.5px;color:var(--text);}" +
-                ".dash-link-sub{font-size:12px;color:var(--muted);}" +
+                ".dash-link-title{font-weight:700;font-size:15.5px;color:var(--text);}" +
+                ".dash-link-sub{font-size:14.5px;color:var(--muted);}" +
                 ".dash-link-chev{margin-left:auto;color:var(--muted);}" +
                 ".dash-avatar-row{display:flex;align-items:center;gap:10px;padding:10px 0;" +
-                "border-bottom:1px solid var(--border);font-size:13.5px;}" +
+                "border-bottom:1px solid var(--border);font-size:15.5px;}" +
                 ".dash-avatar-row:last-child{border-bottom:none;}" +
-                ".dash-empty{text-align:center;color:var(--muted);font-size:13px;padding:26px 10px;}" +
+                ".dash-empty{text-align:center;color:var(--muted);font-size:15px;padding:26px 10px;}" +
                 ".dash-empty .bi{font-size:2.2em;display:block;margin:0 0 10px;color:var(--border);}" +
                 ".dash-activity-action{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;" +
-                "color:var(--accent-bright);font-size:12px;}" +
+                "color:var(--accent-bright);font-size:14.5px;}" +
                 "</style>";
 
         private void HandleDashboard(IOSHttpRequest request, IOSHttpResponse response)
@@ -7687,7 +7742,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                     ?.Count(t => t.Status != "closed") ?? 0;
 
             StringBuilder sb = new StringBuilder(DashboardCss);
-            sb.Append("<div class=\"dash-head\"><i class=\"bi bi-speedometer2 ic-purple\"></i><h1>Dashboard</h1></div>");
+            sb.Append("<h1>Dashboard</h1>");
             sb.Append("<p class=\"dash-sub\">Welcome back, ").Append(Html(session.Name));
             if (!string.IsNullOrEmpty(lastLogin))
                 sb.Append(" &mdash; Last login: ").Append(Html(lastLogin));
@@ -8574,7 +8629,9 @@ namespace OpenSim.Server.Handlers.WebInterface
             // browser tab - so this decides per real request (see
             // WriteAdaptivePage/IsViewerRequest) rather than hardcoding one
             // slug as always-embedded the way an earlier pass did.
-            WriteAdaptivePage(request, response, page.Title, page.Body);
+            // The staff list belongs with "who are we".
+            WriteAdaptivePage(request, response, page.Title,
+                    slug.Equals("about", StringComparison.OrdinalIgnoreCase) ? page.Body + RenderGridTeam() : page.Body);
         }
 
         // Admin CRUD, same list+edit-form shape as HandleAdminNews - the one
@@ -8765,13 +8822,14 @@ namespace OpenSim.Server.Handlers.WebInterface
             StringBuilder nav = new StringBuilder();
             nav.Append("<div class=\"widget-grid\">");
             AppendDashboardLink(nav, BasePath + "/admin/settings/identity", "bi-signpost", "ic-purple", "Grid Identity", "Grid name, nickname and welcome message");
+            AppendDashboardLink(nav, BasePath + "/admin/settings/home", "bi-house-door", "ic-purple", "Home Page", "Headline, introduction and what you tell Second Life residents");
             AppendDashboardLink(nav, BasePath + "/admin/settings/access", "bi-door-open", "ic-purple", "Grid Access", "Self-registration and the grid-wide login toggle");
             AppendDashboardLink(nav, BasePath + "/admin/settings/announcement", "bi-megaphone", "ic-purple", "Announcement", "Banner shown on the home page and login splash");
             AppendDashboardLink(nav, BasePath + "/admin/settings/economy", "bi-cash-coin", "ic-green", "Economy", "Banker avatar, and the free-first-region incentive");
             AppendDashboardLink(nav, BasePath + "/admin/settings/map-tiles", "bi-map", "ic-amber", "Map Tiles", "Clear cached map tiles on Robust's next restart");
-            AppendDashboardLink(nav, BasePath + "/admin/settings/gallery", "bi-images", "ic-pink", "Homepage Gallery", "Caption, order and enable showcase photos on the home page");
+            AppendDashboardLink(nav, BasePath + "/admin/settings/gallery", "bi-images", "ic-pink", "Homepage Gallery", "Caption, order and enable the photos of places on the home page");
             AppendDashboardLink(nav, BasePath + "/admin/settings/testimonials", "bi-chat-quote", "ic-pink", "Testimonials", "Approve, order and reject resident-submitted quotes");
-            AppendDashboardLink(nav, BasePath + "/admin/settings/team", "bi-people", "ic-pink", "Grid Team", "Staff directory shown on the home page, with a Message link");
+            AppendDashboardLink(nav, BasePath + "/admin/settings/team", "bi-people", "ic-pink", "Grid Team", "Staff directory shown on the About page, with a Message link");
             AppendDashboardLink(nav, BasePath + "/admin/settings/features", "bi-stars", "ic-cyan", "Features Content", "Powered By list and Membership Perks");
             AppendDashboardLink(nav, BasePath + "/admin/settings/concierge", "bi-chat-dots", "ic-cyan", "Concierge", "Default welcome message, rules and switches for every region");
             nav.Append("</div>");
@@ -8871,6 +8929,46 @@ namespace OpenSim.Server.Handlers.WebInterface
                 LogAdminAction(session, request, "gridsettings.update", "GridSetting", "GridName", "GridName", previousName, gridName);
 
             response.Redirect(BasePath + "/admin/settings/identity?message=" + Uri.EscapeDataString("Settings saved."), HttpStatusCode.Redirect);
+        }
+
+        private void HandleAdminSettingsHome(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            if (!RequireAdminSettingsSession(request, response, "Home Page"))
+                return;
+
+            string intro = string.Format(DefaultHomeIntro, GetSetting("GridName", m_gridName));
+            bool secondLife = GetSetting("HomeSecondLife", "true") == "true";
+            string body = "<h1>Home Page</h1>"
+                    + "<p><a href=\"" + BasePath + "/admin/settings\">Back to settings</a></p>"
+                    + SettingsMessageBanner(request)
+                    + "<p>The photo at the top of every page is <code>WebBranding/hero.jpg</code> next to Robust.exe (about 2000 pixels wide is plenty). "
+                    + "The pictures of places come from the <a href=\"" + BasePath + "/admin/settings/gallery\">Homepage Gallery</a>.</p>"
+                    + "<form method=\"post\" action=\"" + BasePath + "/admin/settings/home/save\">"
+                    + "<label>Headline<br/><input type=\"text\" name=\"headline\" maxlength=\"120\" value=\"" + Html(GetSetting("HomeHeadline", string.Empty)) + "\" placeholder=\"" + Html(DefaultHomeHeadline) + "\"></label><br/>"
+                    + "<label>Introduction<br/><textarea name=\"intro\" rows=\"3\" maxlength=\"600\" placeholder=\"" + Html(intro) + "\">" + Html(GetSetting("HomeIntro", string.Empty)) + "</textarea></label><br/>"
+                    + "<label><input type=\"checkbox\" name=\"second_life\" value=\"true\"" + (secondLife ? " checked" : string.Empty) + "> Show the section for people coming from Second Life</label><br/>"
+                    + "<label>Your own lines for that section, one per line, as Title | text<br/><textarea name=\"facts\" rows=\"4\" maxlength=\"2000\" placeholder=\"Uploads and groups | Free.\">"
+                    + Html(GetSetting("HomeSecondLifeFacts", string.Empty)) + "</textarea></label><br/>"
+                    + "<button type=\"submit\">Save</button></form>"
+                    + "<p class=\"news-meta\">Leave the headline or the introduction empty to use the text shown in gray.</p>";
+            WritePage(request, response, PageTitle("Home Page"), body);
+        }
+
+        private void HandleAdminSettingsHomeSave(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            WebSession session = GetSession(request);
+            if (session == null || !session.IsAdmin || m_GridSettingsService == null || request.HttpMethod != "POST")
+            {
+                response.StatusCode = (int)HttpStatusCode.Forbidden;
+                return;
+            }
+
+            Dictionary<string, string> form = ReadForm(request);
+            m_GridSettingsService.Set("HomeHeadline", FormValue(form, "headline").Trim());
+            m_GridSettingsService.Set("HomeIntro", FormValue(form, "intro").Trim());
+            m_GridSettingsService.Set("HomeSecondLife", FormValue(form, "second_life") == "true" ? "true" : "false");
+            m_GridSettingsService.Set("HomeSecondLifeFacts", FormValue(form, "facts").Replace("\r", string.Empty).Trim());
+            response.Redirect(BasePath + "/admin/settings/home?message=" + Uri.EscapeDataString("Settings saved."), HttpStatusCode.Redirect);
         }
 
         private void HandleAdminSettingsAccess(IOSHttpRequest request, IOSHttpResponse response)
@@ -12984,7 +13082,7 @@ namespace OpenSim.Server.Handlers.WebInterface
               .Append(".starter-look-tile:has(input:checked){border-color:var(--accent);}")
               .Append(".starter-look-tile input{position:absolute;opacity:0;pointer-events:none;}")
               .Append(".starter-look-tile img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:6px;margin:0 0 6px;background:var(--card-bg);}")
-              .Append(".starter-look-tile span{font-size:12.5px;color:var(--text);}</style>");
+              .Append(".starter-look-tile span{font-size:14.5px;color:var(--text);}</style>");
 
             sb.Append("<div class=\"starter-look-grid\">");
 
@@ -12994,7 +13092,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             // (or JS disabled and never touching the group) still works.
             sb.Append("<label class=\"starter-look-tile\"><input type=\"radio\" name=\"starter_look\" value=\"\"")
               .Append(selectedModelAccountId == UUID.Zero ? " checked" : string.Empty)
-              .Append("><div style=\"width:100%;aspect-ratio:1/1;border-radius:6px;margin:0 0 6px;background:var(--card-bg);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px;\">Default</div><span>No preference</span></label>");
+              .Append("><div style=\"width:100%;aspect-ratio:1/1;border-radius:6px;margin:0 0 6px;background:var(--card-bg);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;\">Default</div><span>No preference</span></label>");
 
             foreach (StarterLookData look in looks)
             {
@@ -13172,6 +13270,10 @@ namespace OpenSim.Server.Handlers.WebInterface
         // account straight in via the same TryLogin path the login form uses,
         // rather than bouncing them back to a login screen right after they
         // just typed their password once already.
+        // Where every new resident starts: the grid's default region ([GridService] Region_<name> = "DefaultRegion"), as on
+        // any grid - normally its welcome area. Not a choice at sign-up: a newcomer has no way to judge the names.
+        private GridRegion GetNewResidentHome() => m_GridService?.GetDefaultRegions(UUID.Zero)?.FirstOrDefault();
+
         private void HandleRegister(IOSHttpRequest request, IOSHttpResponse response)
         {
             if (GetSession(request) != null)
@@ -13188,19 +13290,11 @@ namespace OpenSim.Server.Handlers.WebInterface
                 return;
             }
 
-            // WhiteCore-Dev's own register.html lets the registering resident
-            // pick which region to start in (a real <select> populated from
-            // the grid's actual default regions) rather than silently always
-            // picking the first one - genuinely useful on a grid with more
-            // than one DefaultRegion-flagged region. GetDefaultRegions is
-            // cheap (Robust already caches this) and safe to call on every
-            // GET, matching the reference page always showing the picker.
-            List<GridRegion> homeRegionChoices = m_GridService?.GetDefaultRegions(UUID.Zero) ?? new List<GridRegion>();
             List<StarterLookData> starterLooks = m_StarterLookService?.GetEnabledLooks() ?? new List<StarterLookData>();
 
             if (request.HttpMethod != "POST")
             {
-                WritePage(request, response, PageTitle("Sign Up"), RegisterForm(string.Empty, string.Empty, string.Empty, null, homeRegionChoices, UUID.Zero, BuildStarterLookTiles(starterLooks, UUID.Zero)));
+                WritePage(request, response, PageTitle("Sign Up"), RegisterForm(string.Empty, string.Empty, string.Empty, null, BuildStarterLookTiles(starterLooks, UUID.Zero)));
                 return;
             }
 
@@ -13210,7 +13304,6 @@ namespace OpenSim.Server.Handlers.WebInterface
             string email = FormValue(form, "email").Trim();
             string password = FormValue(form, "password");
             string confirmPassword = FormValue(form, "confirm_password");
-            UUID.TryParse(FormValue(form, "home_region"), out UUID selectedHomeRegionId);
             UUID.TryParse(FormValue(form, "starter_look"), out UUID selectedStarterLookModelId);
 
             string error = ValidateRegistration(firstName, lastName, password, confirmPassword);
@@ -13225,7 +13318,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 error = "An account already exists for that email. Log in, then use Create Avatar or Import Avatar to add another avatar to it.";
             if (error != null)
             {
-                WritePage(request, response, PageTitle("Sign Up"), RegisterForm(firstName, lastName, email, error, homeRegionChoices, selectedHomeRegionId, BuildStarterLookTiles(starterLooks, selectedStarterLookModelId)));
+                WritePage(request, response, PageTitle("Sign Up"), RegisterForm(firstName, lastName, email, error, BuildStarterLookTiles(starterLooks, selectedStarterLookModelId)));
                 return;
             }
 
@@ -13240,7 +13333,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             if (!m_UserAccountService.StoreUserAccount(account))
             {
                 WritePage(request, response, PageTitle("Sign Up"),
-                        RegisterForm(firstName, lastName, email, "Could not create that account. Please try again.", homeRegionChoices, selectedHomeRegionId, BuildStarterLookTiles(starterLooks, selectedStarterLookModelId)));
+                        RegisterForm(firstName, lastName, email, "Could not create that account. Please try again.", BuildStarterLookTiles(starterLooks, selectedStarterLookModelId)));
                 return;
             }
 
@@ -13262,12 +13355,7 @@ namespace OpenSim.Server.Handlers.WebInterface
 
             if (m_GridUserService != null)
             {
-                // Honor the resident's actual selection if it's one of the
-                // real choices offered; fall back to the first default
-                // region for a missing/tampered/stale value rather than
-                // leaving the new account with no home at all.
-                GridRegion home = homeRegionChoices.Find(r => r.RegionID.Equals(selectedHomeRegionId))
-                        ?? (homeRegionChoices.Count > 0 ? homeRegionChoices[0] : null);
+                GridRegion home = GetNewResidentHome();
                 if (home != null)
                     m_GridUserService.SetHome(account.PrincipalID.ToString(), home.RegionID, new Vector3(128, 128, 0), new Vector3(0, 1, 0));
             }
@@ -13330,11 +13418,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                 return;
             }
 
-            List<GridRegion> homeRegionChoices = m_GridService?.GetDefaultRegions(UUID.Zero) ?? new List<GridRegion>();
-
             if (request.HttpMethod != "POST")
             {
-                WritePage(request, response, PageTitle("Create Avatar"), CreateAvatarForm(string.Empty, string.Empty, string.Empty, null, homeRegionChoices, UUID.Zero));
+                WritePage(request, response, PageTitle("Create Avatar"), CreateAvatarForm(string.Empty, string.Empty, string.Empty, null));
                 return;
             }
 
@@ -13344,19 +13430,17 @@ namespace OpenSim.Server.Handlers.WebInterface
             string email = FormValue(form, "email").Trim();
             string password = FormValue(form, "password");
             string confirmPassword = FormValue(form, "confirm_password");
-            UUID.TryParse(FormValue(form, "home_region"), out UUID selectedHomeRegionId);
 
             string error = ValidateRegistration(firstName, lastName, password, confirmPassword);
             if (error == null && AvatarNamePending(firstName, lastName))
                 error = "That avatar name is already taken or pending verification.";
             if (error != null)
             {
-                WritePage(request, response, PageTitle("Create Avatar"), CreateAvatarForm(firstName, lastName, email, error, homeRegionChoices, selectedHomeRegionId));
+                WritePage(request, response, PageTitle("Create Avatar"), CreateAvatarForm(firstName, lastName, email, error));
                 return;
             }
 
-            GridRegion home = homeRegionChoices.Find(r => r.RegionID.Equals(selectedHomeRegionId))
-                    ?? (homeRegionChoices.Count > 0 ? homeRegionChoices[0] : null);
+            GridRegion home = GetNewResidentHome();
 
             string token = UUID.Random().ToString();
             m_avatarSignupTokens[token] = new AvatarSignupToken
@@ -13404,23 +13488,9 @@ namespace OpenSim.Server.Handlers.WebInterface
             return false;
         }
 
-        private static string CreateAvatarForm(string firstName, string lastName, string email, string error,
-                List<GridRegion> homeRegionChoices, UUID selectedHomeRegionId)
+        private static string CreateAvatarForm(string firstName, string lastName, string email, string error)
         {
             string errorHtml = string.IsNullOrEmpty(error) ? string.Empty : "<p class=\"error\">" + Html(error) + "</p>";
-
-            string homeRegionField = string.Empty;
-            if (homeRegionChoices != null && homeRegionChoices.Count > 0)
-            {
-                StringBuilder options = new StringBuilder();
-                foreach (GridRegion region in homeRegionChoices)
-                {
-                    options.Append("<option value=\"").Append(region.RegionID).Append('"')
-                            .Append(region.RegionID.Equals(selectedHomeRegionId) ? " selected" : string.Empty)
-                            .Append('>').Append(Html(region.RegionName)).Append("</option>");
-                }
-                homeRegionField = "<label>Starting region<br/><select name=\"home_region\">" + options + "</select></label><br/>";
-            }
 
             return "<h1>Create Avatar</h1>"
                     + "<p>This creates a new avatar and links it to your portal account. A verification link will be sent to the email you enter.</p>"
@@ -13431,7 +13501,6 @@ namespace OpenSim.Server.Handlers.WebInterface
                     + "<label>Email<br/><input type=\"email\" name=\"email\" value=\"" + Html(email) + "\" required></label><br/>"
                     + "<label>Password (this avatar's in-world login password)<br/><input type=\"password\" name=\"password\" required></label><br/>"
                     + "<label>Confirm password<br/><input type=\"password\" name=\"confirm_password\" required></label><br/>"
-                    + homeRegionField
                     + "<button type=\"submit\">Create avatar</button>"
                     + "</form>"
                     + "<p><a href=\"" + BasePath + "/my-avatars\">Cancel</a></p>";
@@ -13966,11 +14035,11 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".store-section-title{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;" +
                 "color:var(--text);margin:0 0 4px;}" +
                 ".store-section-title .bi{color:var(--accent-bright);font-size:1.35rem;}" +
-                ".store-section-sub{color:var(--muted);font-size:13px;margin:0 0 18px;}" +
+                ".store-section-sub{color:var(--muted);font-size:15px;margin:0 0 18px;}" +
                 ".store-type-group{margin:0 0 24px;}" +
                 ".store-type-group:last-child{margin-bottom:0;}" +
-                ".store-type-group h3{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;" +
-                "color:var(--muted);margin:0 0 12px;text-transform:uppercase;letter-spacing:.4px;" +
+                ".store-type-group h3{display:flex;align-items:center;gap:8px;font-size:15.5px;font-weight:700;" +
+                "color:var(--muted);margin:0 0 12px;" +
                 "padding-bottom:8px;border-bottom:1px solid var(--border);}" +
                 ".store-type-group h3 .bi{color:var(--accent-bright);font-size:1.05rem;}" +
                 ".store-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;}" +
@@ -13985,18 +14054,18 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".store-card-title h4{margin:0;font-size:15px;font-weight:700;color:var(--text);}" +
                 ".store-price-block{flex:0 0 auto;text-align:right;}" +
                 ".store-price{font-size:19px;font-weight:800;color:var(--text);line-height:1.15;white-space:nowrap;}" +
-                ".store-price-sub{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px;white-space:nowrap;}" +
-                ".store-specs-line{font-size:12.5px;font-weight:600;color:var(--text);margin:0 0 8px;}" +
+                ".store-price-sub{font-size:13.5px;color:var(--muted);white-space:nowrap;}" +
+                ".store-specs-line{font-size:14.5px;font-weight:600;color:var(--text);margin:0 0 8px;}" +
                 ".store-specs-line .sep{color:var(--muted);font-weight:400;margin:0 5px;}" +
-                ".store-card .store-desc{color:var(--muted);font-size:12px;margin:0 0 12px;line-height:1.45;flex:1;}" +
+                ".store-card .store-desc{color:var(--muted);font-size:14.5px;margin:0 0 12px;line-height:1.45;flex:1;}" +
                 ".store-card form{margin-top:auto;}" +
                 ".store-card select,.store-card input[type=text],.store-card input[type=number]{width:100%;margin:0 0 8px;}" +
                 ".store-buy-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;}" +
-                ".store-buy-row button{flex:1 1 auto;font-size:12px;padding:10px 8px;margin-top:0;}" +
+                ".store-buy-row button{flex:1 1 auto;font-size:14.5px;padding:10px 8px;margin-top:0;}" +
                 ".store-buy-row button.store-buy-secondary{background:transparent;color:var(--accent-bright);" +
                 "border-color:var(--border);}" +
                 ".store-buy-row button.store-buy-secondary:hover{background:var(--accent-tint);border-color:var(--accent);}" +
-                ".store-empty-note{color:var(--muted);font-size:12.5px;font-style:italic;margin:0 0 10px;}" +
+                ".store-empty-note{color:var(--muted);font-size:14.5px;font-style:italic;margin:0 0 10px;}" +
                 "</style>");
             sb.Append("<h1><i class=\"bi bi-shop ic-green\"></i> Store</h1>");
             sb.Append("<p><a href=\"").Append(BasePath).Append("/dashboard\">Back to dashboard</a> | <a href=\"")
@@ -14148,7 +14217,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                             // create a new one. "new" is deliberately the
                             // default option so a resident who ignores this
                             // entirely still gets today's existing behavior.
-                            sb.Append("<label style=\"font-size:12px;color:var(--muted);\">Estate</label>");
+                            sb.Append("<label style=\"font-size:14.5px;color:var(--muted);\">Estate</label>");
                             sb.Append("<select name=\"estate_choice\" onchange=\"this.form.querySelector('[name=estate_name]').style.display = this.value === 'new' ? '' : 'none';\">");
                             sb.Append("<option value=\"new\">Create a new estate</option>");
                             foreach (EstateSettings estate in ownedEstates)
@@ -14165,7 +14234,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                             // BuildStoreOrder, not by disabling one field
                             // client-side, since that's easy to bypass and
                             // this isn't a trust boundary either way.
-                            sb.Append("<label style=\"font-size:12px;color:var(--muted);\">Grid location (optional, ")
+                            sb.Append("<label style=\"font-size:14.5px;color:var(--muted);\">Grid location (optional, ")
                               .Append(m_regionOrderGridXStart).Append("-").Append(m_regionOrderGridXEnd).Append(" x ")
                               .Append(m_regionOrderGridYStart).Append("-").Append(m_regionOrderGridYEnd).Append(")</label>");
                             sb.Append("<div style=\"display:flex;gap:6px;margin:0 0 8px;\">");
@@ -18400,28 +18469,15 @@ namespace OpenSim.Server.Handlers.WebInterface
             return null;
         }
 
-        private static string RegisterForm(string firstName, string lastName, string email, string error,
-                List<GridRegion> homeRegionChoices, UUID selectedHomeRegionId, string starterLookTiles)
+        private static string RegisterForm(string firstName, string lastName, string email, string error, string starterLookTiles)
         {
             string errorHtml = string.IsNullOrEmpty(error) ? string.Empty : "<p class=\"error\">" + Html(error) + "</p>";
-
-            string homeRegionField = string.Empty;
-            if (homeRegionChoices != null && homeRegionChoices.Count > 0)
-            {
-                StringBuilder options = new StringBuilder();
-                foreach (GridRegion region in homeRegionChoices)
-                {
-                    options.Append("<option value=\"").Append(region.RegionID).Append('"')
-                            .Append(region.RegionID.Equals(selectedHomeRegionId) ? " selected" : string.Empty)
-                            .Append('>').Append(Html(region.RegionName)).Append("</option>");
-                }
-                homeRegionField = "<label>Starting region<br/><select name=\"home_region\">" + options + "</select></label><br/>";
-            }
 
             string starterLookField = string.IsNullOrEmpty(starterLookTiles) ? string.Empty
                     : "<label>Starting look (optional)</label>" + starterLookTiles;
 
-            return "<h1>Sign Up</h1>"
+            return "<h1>Create your free account</h1>"
+                    + "<p class=\"tagline-lead\">The name you choose is the name people see in-world. You arrive at our welcome area, and you can look around from there.</p>"
                     + errorHtml
                     + "<form method=\"post\" action=\"" + BasePath + "/register\">"
                     + "<label>First name<br/><input type=\"text\" name=\"first_name\" value=\"" + Html(firstName) + "\" required></label><br/>"
@@ -18429,7 +18485,6 @@ namespace OpenSim.Server.Handlers.WebInterface
                     + "<label>Email (optional)<br/><input type=\"email\" name=\"email\" value=\"" + Html(email) + "\"></label><br/>"
                     + "<label>Password<br/><input type=\"password\" name=\"password\" required></label><br/>"
                     + "<label>Confirm password<br/><input type=\"password\" name=\"confirm_password\" required></label><br/>"
-                    + homeRegionField
                     + starterLookField
                     + "<button type=\"submit\">Create account</button>"
                     + "</form>"
@@ -18790,21 +18845,20 @@ namespace OpenSim.Server.Handlers.WebInterface
         // page (login, dashboard, admin tables, not just home/splash) per
         // explicit direction, so the site feels like one consistent product
         // rather than a marketing page bolted onto a bare admin tool.
-        private void WritePage(IOSHttpRequest request, IOSHttpResponse response, string title, string bodyHtml)
+        private void WritePage(IOSHttpRequest request, IOSHttpResponse response, string title, string bodyHtml, string homeHero = null)
         {
             string gridName = GetSetting("GridName", m_gridName);
             WebSession session = GetSession(request);
 
-            string heroTitle = Html(gridName);
+            // The page's own <h1> (a page may put its styles before it), or its name where it has none.
+            string heroTitle = Html(title.StartsWith(gridName + " - ", StringComparison.Ordinal) ? title.Substring(gridName.Length + 3) : title);
             string remainder = bodyHtml;
-            if (bodyHtml.StartsWith("<h1>"))
+            int start = bodyHtml.IndexOf("<h1>", StringComparison.Ordinal);
+            int end = start < 0 ? -1 : bodyHtml.IndexOf("</h1>", start, StringComparison.Ordinal);
+            if (end > 0)
             {
-                int end = bodyHtml.IndexOf("</h1>", StringComparison.Ordinal);
-                if (end > 0)
-                {
-                    heroTitle = bodyHtml.Substring(4, end - 4);
-                    remainder = bodyHtml.Substring(end + 5);
-                }
+                heroTitle = bodyHtml.Substring(start + 4, end - start - 4);
+                remainder = bodyHtml.Remove(start, end + 5 - start);
             }
 
             string head = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>" + Html(title) + "</title>"
@@ -18818,7 +18872,8 @@ namespace OpenSim.Server.Handlers.WebInterface
             if (HasStaticPage("dmca"))
                 footerLinks += " &middot; <a href=\"" + BasePath + "/page/dmca\">DMCA Policy</a>";
 
-            string pageBody = "<section class=\"hero\"><div class=\"hero-inner\"><h1>" + heroTitle + "</h1></div></section>"
+            string pageBody = "<section class=\"hero" + (homeHero != null ? " hero-home" : string.Empty) + "\"" + HeroPhotoStyle
+                    + "><div class=\"hero-inner\">" + (homeHero ?? "<h1>" + heroTitle + "</h1>") + "</div></section>"
                     + "<main class=\"site-main\"><div class=\"page\"><div class=\"card\">" + remainder + "</div></div></main>"
                     + "<footer class=\"site-footer\"><div class=\"site-footer-inner\">"
                     + "&copy; " + DateTime.UtcNow.Year + " " + Html(gridName) + " &middot; Powered by Confluence"
@@ -19211,12 +19266,21 @@ namespace OpenSim.Server.Handlers.WebInterface
         private static readonly (string Ext, string Type)[] SiteLogoTypes =
             { (".svg", "image/svg+xml"), (".png", "image/png"), (".webp", "image/webp"), (".jpg", "image/jpeg") };
 
-        private static string SiteLogoPath(out string contentType)
+        private static string SiteLogoPath(out string contentType) => BrandingFile("logo", out contentType);
+
+        // The photo at the top of every page: WebBranding/hero.jpg (or .webp, .png), found the same way as the logo.
+        // Pages load it on every visit, so it should be a web-sized picture, not a full-size snapshot.
+        private static string SiteHeroPath(out string contentType) => BrandingFile("hero", out contentType);
+
+        private static string HeroPhotoStyle => SiteHeroPath(out _) != null
+                ? " style=\"background-image:url('/static/site-hero')\"" : string.Empty;
+
+        private static string BrandingFile(string baseName, out string contentType)
         {
             string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "WebBranding");
             foreach ((string ext, string type) in SiteLogoTypes)
             {
-                string file = Path.Combine(dir, "logo" + ext);
+                string file = Path.Combine(dir, baseName + ext);
                 if (File.Exists(file))
                 {
                     contentType = type;
@@ -19229,9 +19293,14 @@ namespace OpenSim.Server.Handlers.WebInterface
 
         private static bool HasSiteLogo => SiteLogoPath(out _) != null;
 
-        private static void HandleSiteLogo(IOSHttpResponse response)
+        private static void HandleSiteLogo(IOSHttpResponse response) =>
+                WriteBrandingFile(response, SiteLogoPath(out string contentType), contentType);
+
+        private static void HandleSiteHero(IOSHttpResponse response) =>
+                WriteBrandingFile(response, SiteHeroPath(out string contentType), contentType);
+
+        private static void WriteBrandingFile(IOSHttpResponse response, string file, string contentType)
         {
-            string file = SiteLogoPath(out string contentType);
             byte[] bytes = null;
             try
             {
@@ -19747,10 +19816,10 @@ namespace OpenSim.Server.Handlers.WebInterface
 
             StringBuilder sb = new StringBuilder();
             sb.Append("<style>.testimonial-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;}" +
-                    ".testimonial-card{background:var(--card-bg);border-radius:8px;padding:16px;}" +
-                    ".testimonial-card blockquote{margin:0 0 10px;font-style:italic;}" +
-                    ".testimonial-card .testimonial-author{font-weight:600;font-size:13px;color:var(--muted);}</style>");
-            sb.Append("<div class=\"content-card\"><h2><i class=\"bi bi-chat-quote ic-cyan\"></i> What Residents Say</h2><div class=\"testimonial-grid\">");
+                    ".testimonial-card{background:var(--input-bg);border-radius:12px;padding:24px 26px;}" +
+                    ".testimonial-card blockquote{margin:0 0 10px;font-size:18px;}" +
+                    ".testimonial-card .testimonial-author{font-weight:600;font-size:15px;color:var(--muted);}</style>");
+            sb.Append("<section class=\"home-section\"><h2>What residents say</h2><div class=\"testimonial-grid\">");
             foreach (TestimonialEntry entry in entries)
             {
                 UserAccount account = m_UserAccountService.GetUserAccount(UUID.Zero, entry.AccountID);
@@ -19759,7 +19828,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 sb.Append("<div class=\"testimonial-card\"><blockquote>&ldquo;").Append(Html(entry.Quote)).Append("&rdquo;</blockquote>")
                   .Append("<div class=\"testimonial-author\">&mdash; ").Append(Html(account.Name)).Append("</div></div>");
             }
-            sb.Append("</div></div>");
+            sb.Append("</div></section>");
             return sb.ToString();
         }
 
@@ -19999,8 +20068,8 @@ namespace OpenSim.Server.Handlers.WebInterface
             StringBuilder sb = new StringBuilder();
             sb.Append("<style>.team-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;}" +
                     ".team-card{background:var(--card-bg);border-radius:8px;padding:16px;}" +
-                    ".team-card .team-role{color:var(--muted);font-size:13px;margin:2px 0 8px;}</style>");
-            sb.Append("<div class=\"content-card\"><h2><i class=\"bi bi-people ic-pink\"></i> Grid Team</h2><div class=\"team-grid\">");
+                    ".team-card .team-role{color:var(--muted);font-size:15px;margin:2px 0 8px;}</style>");
+            sb.Append("<div class=\"content-card\"><h2>Who runs the grid</h2><div class=\"team-grid\">");
             foreach (TeamMemberEntry entry in entries)
             {
                 UserAccount account = m_UserAccountService.GetUserAccount(UUID.Zero, entry.AccountID);
@@ -20239,37 +20308,32 @@ namespace OpenSim.Server.Handlers.WebInterface
         // that one renders inside the viewer's own small embedded panel,
         // not a full browser window.
         private const string PageCss =
-                // Palette and type follow the Confluence website (Confluence-Website src/static/style.css): deep
-                // navy, purple accent, teal links, Inter where installed.
-                ":root{--accent:#8B5CF6;--accent-bright:#A78BFA;--accent-dark:#6D28D9;" +
-                "--accent-tint:rgba(139,92,246,.16);--dark:#0D1330;--bg:#070B1F;--card-bg:#111a3d;" +
-                "--input-bg:#0D1330;--text:#E6E9F5;--muted:#9AA3C7;--border:#22305f;" +
-                "--teal:#5EEAD4;--indigo:#4F46E5;--amber:#FBBF24;" +
-                "--danger:#f87171;--danger-bg:#2a1616;--success:#4ade80;--radius:14px;}" +
+                // Night navy, violet and teal from the Confluence website, warmed by a dawn peach that marks what to
+                // press. Every page uses these variables, so the public pages, the resident pages and the admin
+                // pages share one look.
+                ":root{--accent:#8B5CF6;--accent-bright:#F5B98A;--accent-dark:#6D28D9;" +
+                "--accent-tint:rgba(245,185,138,.13);--dark:#0B1129;--bg:#070B1F;--card-bg:#141d44;" +
+                "--input-bg:#0f1738;--text:#F0EFF9;--muted:#B4BAD6;--border:#26315c;" +
+                "--teal:#5EEAD4;--indigo:#4F46E5;--amber:#FBBF24;--dawn:#F5B98A;--dawn-ink:#1B1030;" +
+                "--danger:#fca5a5;--danger-bg:#3a1a22;--success:#86efac;--radius:14px;}" +
                 "*{box-sizing:border-box;}" +
                 "body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;" +
-                "margin:0;padding:0;background:var(--bg);color:var(--text);line-height:1.6;min-height:100vh;" +
+                "margin:0;padding:0;background:var(--bg);color:var(--text);font-size:17px;line-height:1.6;min-height:100vh;" +
                 "display:flex;flex-direction:column;}" +
-                ".site-header{background:rgba(7,11,31,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);" +
-                "position:sticky;top:0;z-index:50;padding:0 24px;border-bottom:1px solid var(--border);}" +
-                // Full-width header bar in a real browser window - was
-                // capped at max-width:1100px and centered, same as the
-                // narrower page-content column, leaving dead space on both
-                // sides on anything wider than that. Header/footer chrome
-                // should use the whole window; only the actual page
-                // content (.page/.hero-inner) needs a readable max-width.
-                ".site-header-inner{padding:14px 0;display:flex;" +
+                ".site-header{position:absolute;inset:0 0 auto;z-index:50;padding:0 24px;}" +
+                ".site-header-inner{max-width:1240px;margin:0 auto;padding:20px 0;display:flex;" +
                 "align-items:center;gap:28px;flex-wrap:wrap;}" +
                 ".brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;" +
-                "font-weight:700;font-size:17px;letter-spacing:.2px;}" +
+                "font-weight:700;font-size:19px;}" +
                 ".brand:hover{text-decoration:none;color:var(--accent-bright);}" +
                 ".brand-logo{width:32px;height:32px;flex-shrink:0;display:block;}" +
                 ".brand-mark{width:30px;height:30px;border-radius:8px;flex-shrink:0;" +
                 "background:linear-gradient(135deg,var(--accent),var(--teal));" +
                 "display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:15px;}" +
                 ".site-nav{display:flex;gap:20px;flex:1;}" +
-                ".site-nav a{color:var(--muted);font-size:14px;font-weight:600;}" +
-                ".site-nav a .bi{margin-right:4px;}" +
+                ".site-nav a{color:#fff;font-size:16px;}" +
+                // Words are enough in the menus: only the arrow that marks a drop-down keeps its icon.
+                ".site-nav .bi{display:none;}.site-nav .dropdown-toggle .bi:last-child{display:inline-block;}" +
                 // Home is a bare <a>, a direct child of .site-nav - unlike
                 // Explore/Grid Info, whose <a> is nested in .nav-dropdown and
                 // gets display:inline-flex;align-items:center from
@@ -20278,13 +20342,13 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // other two (found live: "Home is not the same as Explore
                 // and Grid Info").
                 ".site-nav>a{display:inline-flex;align-items:center;gap:4px;}" +
-                ".site-nav a:hover{color:#fff;text-decoration:none;}" +
+                ".site-nav a:hover{color:#fff;text-decoration:underline;text-underline-offset:5px;}" +
                 ".site-actions{display:flex;align-items:center;gap:18px;}" +
-                ".site-actions a{color:var(--muted);font-size:14px;font-weight:600;}" +
+                ".site-actions a{color:#fff;font-size:16px;}" +
                 ".site-actions a:hover{color:#fff;text-decoration:none;}" +
                 ".site-actions .nav-user{color:#fff;font-size:14px;font-weight:600;}" +
-                ".site-actions a.nav-cta{background:linear-gradient(135deg,var(--accent),var(--indigo));color:#fff;" +
-                "padding:8px 18px;border-radius:10px;font-size:13px;}" +
+                ".site-actions a.nav-cta{background:var(--dawn);color:var(--dawn-ink);font-weight:650;" +
+                "padding:9px 20px;border-radius:999px;font-size:15px;}" +
                 ".site-actions a.nav-cta:hover{filter:brightness(1.1);text-decoration:none;}" +
                 ".nav-dropdown{position:relative;}" +
                 ".nav-dropdown .dropdown-toggle{display:inline-flex;align-items:center;gap:4px;" +
@@ -20299,8 +20363,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                 "border-radius:8px;box-shadow:0 12px 28px rgba(0,0,0,.5);padding:6px;z-index:10;flex-direction:column;}" +
                 ".nav-dropdown:hover .dropdown-menu,.nav-dropdown:focus-within .dropdown-menu," +
                 ".nav-dropdown.open .dropdown-menu{display:flex;}" +
-                ".dropdown-menu a{display:block;padding:8px 12px;border-radius:6px;font-size:13.5px;" +
-                "font-weight:600;color:var(--text);white-space:nowrap;}" +
+                ".dropdown-menu a{display:block;padding:9px 14px;border-radius:8px;font-size:15.5px;" +
+                "color:var(--text);white-space:nowrap;}" +
                 ".dropdown-menu a:hover{background:var(--accent-tint);color:var(--accent-bright);" +
                 "text-decoration:none;}" +
                 // Small reusable icon-color utilities - previously every
@@ -20308,8 +20372,10 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // long nav (or dropdown menu) read as a flat wall of
                 // same-weight text. Applied to the top nav below; free to
                 // reuse anywhere else an icon needs to stand out.
-                ".ic-blue{color:#60a5fa;}.ic-cyan{color:#22d3ee;}.ic-green{color:#4ade80;}" +
-                ".ic-amber{color:#fbbf24;}.ic-purple{color:#a78bfa;}.ic-pink{color:#f472b6;}" +
+                ".ic-blue{color:#93b4fb;}.ic-cyan{color:#7fd9e8;}.ic-green{color:#86efac;}" +
+                ".ic-amber{color:#f7cf7a;}.ic-purple{color:#c4b5fd;}.ic-pink{color:#f3a9cb;}" +
+                // Next to a heading or in the sidebar an icon supports the words, so it takes one quiet color.
+                "h1 .bi,h2 .bi,h3 .bi,.sidebar-nav a .bi,.icon-badge .bi{color:var(--dawn);}h1 .bi{display:none;}" +
                 // Same colored icon-badge look the resident Dashboard's own
                 // Quick Links (.dash-link-icon) already use, generalized here
                 // so any card grid - the admin nav included - can pick it up
@@ -20317,27 +20383,42 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // single-color icon regardless of what it links to.
                 ".icon-badge{width:38px;height:38px;border-radius:9px;background:var(--input-bg);" +
                 "display:flex;align-items:center;justify-content:center;font-size:1.15em;flex:0 0 auto;margin:0 0 10px;}" +
-                ".site-nav .dropdown-toggle .bi:last-child{font-size:10px;margin-left:2px;color:var(--muted);}" +
-                ".hero{background:radial-gradient(40% 120% at 18% 0%,rgba(139,92,246,.28),transparent 70%)," +
-                "radial-gradient(40% 120% at 82% 0%,rgba(94,234,212,.16),transparent 70%),var(--bg);" +
-                "border-bottom:1px solid var(--border);padding:36px 24px;}" +
-                ".hero-inner{max-width:1600px;margin:0 auto;padding:0 24px;}" +
-                ".hero h1{font-size:32px;margin:0;color:#fff;letter-spacing:-.02em;}" +
+                ".site-nav .dropdown-toggle .bi:last-child{font-size:13.5px;margin-left:2px;color:var(--muted);}" +
+                // The band at the top of every page: the grid's own photo (WebBranding/hero.jpg) or, without one, a
+                // dawn sky. The shade over it keeps the title readable and fades into the page below.
+                ".hero{position:relative;isolation:isolate;padding:178px 24px 34px;" +
+                "background:linear-gradient(168deg,#131b40,#43366b 58%,#a5675f) center 38%/cover;}" +
+                ".hero::after{content:'';position:absolute;inset:0;z-index:-1;background:" +
+                "linear-gradient(180deg,rgba(7,11,31,.55),transparent 42%,rgba(7,11,31,.5) 74%,var(--bg));}" +
+                ".hero-inner{max-width:1240px;margin:0 auto;}" +
+                ".hero h1{font-size:clamp(32px,4.2vw,50px);line-height:1.1;margin:0;color:#fff;letter-spacing:-.03em;" +
+                "text-wrap:balance;text-shadow:0 2px 18px rgba(7,11,31,.7);}" +
+                ".app-main .hero{padding:96px 24px 26px;}.app-main .hero-inner,.app-main .page{max-width:1500px;}" +
+                // Home: the photo fills the screen and the invitation sits on its darker, right-hand side.
+                ".hero.hero-home{min-height:min(820px,92vh);display:flex;align-items:flex-end;padding:170px 24px 60px;" +
+                "background-position:0 45%;}" +
+                ".hero.hero-home::after{background:linear-gradient(180deg,rgba(7,11,31,.62),transparent 28%," +
+                "rgba(7,11,31,.28) 55%,var(--bg)),linear-gradient(90deg,transparent 36%,rgba(7,11,31,.74) 72%);}" +
+                ".hero-home .hero-inner{width:100%;}.hero-say{width:min(610px,100%);margin-left:auto;}" +
+                ".hero-home h1{font-size:clamp(42px,4.9vw,70px);line-height:1.03;margin:0 0 18px;}" +
+                ".hero-home p{font-size:20px;color:#e9e6f6;margin:0 0 28px;}.hero-home .cta-row{margin:0;}" +
+                ".hero-home .hero-now{font-size:16px;margin:24px 0 0;color:var(--muted);}.hero-now b{color:var(--success);}" +
                 // Home-page marketing CTA row - deliberately separate from
                 // .nav-cta (header sign-up link) since this needs a matching
                 // secondary/outline button next to it, which the header never does.
-                ".tagline-lead{font-size:16px;color:var(--muted);margin:0 0 22px;}" +
+                ".tagline-lead{font-size:18px;color:var(--muted);max-width:62ch;margin:0 0 30px;}" +
                 ".cta-row{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 30px;}" +
-                ".cta-primary{background:linear-gradient(135deg,var(--accent),var(--indigo));color:#fff;" +
-                "padding:11px 22px;border-radius:10px;font-size:15px;font-weight:600;}" +
-                ".cta-primary:hover{filter:brightness(1.1);text-decoration:none;}" +
-                ".cta-secondary{border:1px solid var(--border);background:var(--card-bg);color:var(--text);" +
-                "padding:11px 22px;border-radius:10px;font-size:15px;font-weight:600;}" +
+                ".cta-primary{display:inline-block;background:var(--dawn);color:var(--dawn-ink);" +
+                "padding:13px 26px;border-radius:999px;font-size:17px;font-weight:650;}" +
+                ".cta-primary:hover{filter:brightness(1.07);text-decoration:none;}" +
+                ".cta-secondary{display:inline-block;border:1px solid rgba(255,255,255,.5);background:rgba(7,11,31,.5);" +
+                "color:#fff;padding:12px 26px;border-radius:999px;font-size:17px;font-weight:650;}" +
                 ".cta-secondary:hover{border-color:var(--accent);text-decoration:none;}" +
                 ".site-main{padding:0 24px;flex:1 0 auto;}" +
-                ".page{max-width:1600px;margin:0 auto;padding:32px 24px 60px;}" +
-                ".card{background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);" +
-                "box-shadow:0 20px 60px rgba(0,0,0,.35);padding:32px 36px;}" +
+                ".page{max-width:1240px;margin:0 auto;padding:34px 0 70px;}" +
+                // The page itself is not a box: content sits on the background, and only what is a thing of its own
+                // (a place, a listing, a form group) gets a surface.
+                ".card{min-width:0;}" +
                 // Genuinely missing until now - .content-card is used as a
                 // distinct raised section (Features' Platform Overview, My
                 // Balance, Admin's Powered By/Membership Perks/Service
@@ -20350,81 +20431,93 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // h2:first-child below already strips the border-top/margin
                 // for a heading that opens one of these, so no extra rule
                 // needed for that.
-                ".content-card{background:var(--input-bg);border:1px solid var(--border);" +
-                "border-radius:12px;padding:20px 24px;margin:0 0 20px;}" +
+                ".content-card{background:var(--input-bg);border-radius:var(--radius);padding:28px 32px;margin:0 0 24px;}" +
                 ".content-card:last-child{margin-bottom:0;}" +
-                // Live "this grid is real right now" strip for the home
-                // page - same proof point welcome.php's own top bar leads
-                // with (online-now/region-count), missing here entirely
-                // until a visitor scrolled past the pitch cards down to
-                // Economy.
-                ".home-live-strip{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:16px;" +
-                "margin:0 0 18px;font-size:13.5px;color:var(--muted);}" +
-                ".home-online-badge{display:inline-flex;align-items:center;gap:6px;color:var(--success);" +
-                "font-weight:700;}" +
-                // Classifieds beside Economy, same pairing/visual weight as
-                // welcome.php - replaces stacking the same two data sources
-                // in a different, inconsistent order.
-                ".home-2col{display:flex;gap:20px;flex-wrap:wrap;margin:0 0 20px;}" +
-                ".home-2col>.content-card{flex:1 1 320px;margin-bottom:0;}" +
-                ".home-2col>.home-2col-wide{flex:2 1 420px;}" +
+                // Home page sections.
+                ".home-section{margin:0 0 88px;scroll-margin-top:36px;}.home-section h2{font-size:clamp(28px,3.4vw,44px);line-height:1.12;" +
+                "letter-spacing:-.025em;margin:0 0 12px;text-wrap:balance;}" +
+                ".places{display:grid;grid-template-columns:1.55fr 1fr;grid-auto-rows:280px;gap:16px;}" +
+                ".place{position:relative;overflow:hidden;border-radius:var(--radius);background:var(--card-bg);}" +
+                ".place:first-child{grid-row:span 2;}.place:nth-child(4n):last-child{grid-column:1/-1;}" +
+                ".place:only-child{grid-column:1/-1;}" +
+                ".place img{display:block;width:100%;height:100%;object-fit:cover;}" +
+                ".place span{position:absolute;inset:auto 0 0;padding:64px 24px 18px;color:#fff;font-size:20px;" +
+                "font-weight:650;background:linear-gradient(transparent,rgba(5,8,24,.92));}" +
+                ".home-split{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center;}" +
+                ".home-split.no-photo{grid-template-columns:1fr;}" +
+                ".home-split img{display:block;width:100%;height:460px;object-fit:cover;border-radius:var(--radius);}" +
+                ".home-split dl{margin:0;}.home-split dt{font-weight:650;font-size:20px;}" +
+                ".home-split dd{margin:2px 0 22px;color:var(--muted);}" +
+                ".home-steps{border-radius:var(--radius);padding:60px 56px;background:linear-gradient(120deg,#2a1b52,#40284f 55%,#6b3f4d);}" +
+                ".home-steps ol{list-style:none;counter-reset:n;margin:30px 0 34px;padding:0;display:grid;" +
+                "grid-template-columns:repeat(3,1fr);gap:40px;}" +
+                ".home-steps li{counter-increment:n;color:#e6dff0;}.home-steps li::before{content:counter(n);display:block;" +
+                "font-size:42px;font-weight:700;line-height:1.15;color:var(--dawn);}" +
+                ".home-steps li strong{display:block;color:#fff;font-size:20px;}" +
+                ".facts{margin:0;font-size:17px;}.facts th{width:270px;font-size:19px;font-weight:650;color:var(--text);" +
+                "white-space:normal;}.facts td{color:var(--muted);}.facts th,.facts td{padding:19px 0;border:none;" +
+                "border-top:1px solid var(--border);vertical-align:top;}.facts tr:hover td{background:none;}" +
+                ".home-2col{display:flex;gap:24px;flex-wrap:wrap;margin:0 0 24px;}" +
+                ".home-2col>.content-card{flex:1 1 380px;margin-bottom:0;}" +
                 ".site-footer{background:var(--bg);border-top:1px solid var(--border);padding:20px 24px;" +
                 "margin-top:40px;}" +
-                ".site-footer-inner{color:var(--muted);font-size:13.5px;}" +
+                ".site-footer-inner{max-width:1240px;margin:0 auto;color:var(--muted);font-size:15px;}" +
                 // Matches .hero h1 below - one h1 size site-wide instead of a
                 // smaller default that made plain pages feel inconsistent
                 // with hero-banner pages (explicit feedback).
                 "h1{font-size:30px;margin:0 0 14px;color:var(--text);letter-spacing:-.01em;}" +
-                "h2{font-size:17px;margin:26px 0 12px;color:var(--text);border-top:1px solid var(--border);" +
-                "padding-top:20px;}" +
-                "h2:first-child{border-top:none;padding-top:0;margin-top:0;}" +
-                "h3{font-size:14.5px;margin:0 0 6px;color:var(--text);}" +
+                "h2{font-size:25px;line-height:1.25;letter-spacing:-.015em;margin:46px 0 14px;color:var(--text);}" +
+                "h2:first-child{margin-top:0;}" +
+                "h3{font-size:18px;line-height:1.35;margin:0 0 6px;color:var(--text);}" +
                 "p{margin:0 0 14px;}" +
                 "a{color:var(--teal);text-decoration:none;}" +
                 "a:hover{text-decoration:underline;}" +
-                "table{width:100%;border-collapse:collapse;margin:8px 0 18px;font-size:13.5px;}" +
+                "a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--dawn);outline-offset:2px;}" +
+                "table{width:100%;border-collapse:collapse;margin:8px 0 18px;font-size:15.5px;}" +
                 "th{text-align:left;background:transparent;color:var(--muted);font-weight:600;" +
                 "padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap;" +
-                "text-transform:uppercase;font-size:11.5px;letter-spacing:.06em;}" +
-                "td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:middle;}" +
+                "font-size:14.5px;}" +
+                "td{padding:12px;border-bottom:1px solid var(--border);vertical-align:middle;}" +
                 "tr:last-child td{border-bottom:none;}" +
                 "tr:hover td{background:rgba(255,255,255,.03);}" +
                 "td form{display:inline-block;margin:0;}" +
                 "td form input[type=hidden]{display:none;}" +
                 "form{margin:0 0 6px;}" +
-                "form label{display:block;margin:0 0 14px;font-size:13.5px;font-weight:600;color:var(--muted);}" +
-                "input,textarea,select{margin-top:6px;padding:9px 11px;width:100%;box-sizing:border-box;" +
-                "border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;" +
+                "form label{display:block;margin:0 0 14px;font-size:16px;font-weight:600;color:var(--text);}" +
+                // A field the width of a whole screen is hard to read across.
+                ".page form>label{max-width:620px;}" +
+                "input,textarea,select{margin-top:6px;padding:11px 14px;width:100%;box-sizing:border-box;" +
+                "border:1px solid #4a588f;border-radius:10px;font-size:16px;font-family:inherit;" +
                 "background:var(--input-bg);color:var(--text);}" +
                 "td input,td select{width:auto;margin-top:0;}" +
-                "input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);" +
+                "input:focus,textarea:focus,select:focus{outline:none;border-color:var(--dawn);" +
                 "box-shadow:0 0 0 3px var(--accent-tint);}" +
                 "label input[type=checkbox]{width:auto;margin:0 8px 0 0;vertical-align:middle;}" +
-                "button{margin-top:6px;padding:10px 22px;border:1px solid transparent;border-radius:10px;" +
-                "background:linear-gradient(135deg,var(--accent),var(--indigo));color:#fff;font-size:14px;" +
-                "font-weight:600;cursor:pointer;font-family:inherit;transition:filter .15s ease,border-color .15s ease;}" +
-                "button:hover{filter:brightness(1.1);}" +
+                "button{margin-top:6px;padding:11px 24px;border:1px solid transparent;border-radius:999px;" +
+                "background:var(--dawn);color:var(--dawn-ink);font-size:16px;" +
+                "font-weight:650;cursor:pointer;font-family:inherit;transition:filter .15s ease,border-color .15s ease;}" +
+                "button:hover{filter:brightness(1.07);}" +
                 "button:active{transform:translateY(1px);}" +
-                "td button{padding:6px 16px;font-size:12px;margin-top:0;background:transparent;color:var(--danger);" +
+                "td button{padding:6px 16px;font-size:14px;margin-top:0;background:transparent;color:var(--danger);" +
                 "border-color:var(--border);}" +
                 "td button:hover{background:var(--danger-bg);border-color:var(--danger);filter:none;}" +
                 ".balance{display:inline-block;font-size:1.25em;font-weight:700;color:var(--accent-bright);" +
                 "background:var(--accent-tint);padding:8px 18px;border-radius:999px;margin-bottom:6px;}" +
                 ".error{background:var(--danger-bg);color:var(--danger);border-left:3px solid var(--danger);" +
-                "padding:12px 14px;border-radius:6px;font-size:13.5px;margin:0 0 16px;}" +
+                "padding:12px 14px;border-radius:8px;font-size:16px;margin:0 0 16px;}" +
                 ".success{background:rgba(74,222,128,.12);color:var(--success);border-left:3px solid var(--success);" +
-                "padding:12px 14px;border-radius:6px;font-size:13.5px;margin:0 0 16px;}" +
+                "padding:12px 14px;border-radius:8px;font-size:16px;margin:0 0 16px;}" +
                 ".announcement{background:var(--input-bg);border-left:4px solid var(--accent);" +
-                "padding:14px 16px;border-radius:6px;font-size:14px;margin:0 0 18px;}" +
+                "padding:16px 20px;border-radius:8px;font-size:17px;margin:0 0 34px;}" +
                 ".news-item{padding:16px 0;border-top:1px solid var(--border);}" +
                 ".news-item:first-of-type{border-top:none;padding-top:0;}" +
                 ".news-item h3{margin-bottom:4px;}" +
-                ".news-meta{color:var(--muted);font-size:13px;margin:0 0 8px;}" +
+                ".news-meta{color:var(--muted);font-size:15px;margin:0 0 8px;}" +
                 ".stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:0 0 8px;}" +
-                ".stat-card{background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:14px 16px;}" +
-                ".stat-label{color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.4px;margin:0 0 6px;}" +
-                ".stat-value{color:var(--accent-bright);font-size:1.5em;font-weight:700;}" +
-                ".stat-sub{color:var(--muted);font-size:13px;margin-top:2px;}" +
+                ".stat-card{background:var(--input-bg);border-radius:12px;padding:18px 20px;}" +
+                ".stat-label{color:var(--muted);font-size:15px;margin:0 0 4px;}" +
+                ".stat-value{color:var(--text);font-size:1.5em;font-weight:700;line-height:1.3;overflow-wrap:anywhere;}" +
+                ".stat-sub{color:var(--muted);font-size:14.5px;margin-top:2px;}" +
                 ".widget-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin:0 0 8px;}" +
                 // A <form> wrapping a card-styled <button> (e.g. Pay
                 // Stipends Now) would otherwise become the actual grid item
@@ -20432,11 +20525,13 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // the form out of the box model entirely so its child button
                 // sizes and aligns exactly like every sibling <a> card.
                 ".widget-grid form{display:contents;}" +
-                ".widget-card{background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:14px 16px;}" +
+                ".widget-card{background:var(--input-bg);border:1px solid transparent;border-radius:12px;padding:20px 22px;}" +
+                // On a content card a surface needs to be one step lighter to show.
+                ".content-card .widget-card,.content-card .stat-card{background:var(--card-bg);}" +
                 ".widget-card h3{margin:0 0 4px;}" +
-                ".widget-meta{color:var(--muted);font-size:13px;margin:0 0 6px;}" +
+                ".widget-meta{color:var(--muted);font-size:15px;margin:0 0 6px;}" +
                 ".widget-card-thumb{width:100%;height:140px;object-fit:cover;border-radius:6px;" +
-                "margin:-14px -16px 10px;display:block;width:calc(100% + 32px);}" +
+                "margin:-20px -22px 14px;display:block;width:calc(100% + 44px);}" +
                 // Clickable variant of .widget-card (Dashboard's Quick Links) -
                 // same hover-lift/no-underline treatment as .bucket, since an
                 // entire card acting as one <a> looks broken if hover
@@ -20456,40 +20551,30 @@ namespace OpenSim.Server.Handlers.WebInterface
                 "button.dashboard-link:hover{background:var(--input-bg);}" +
                 ".dashboard-link h3{color:var(--text);}" +
                 ".dashboard-link h3 .bi{color:var(--accent-bright);margin-right:6px;}" +
-                // Icon-headed, hover-lift cards - matches the reference
-                // grid-portal projects' own region/feature-card treatment
-                // (translateY lift + accent border-left + real box-shadow on
-                // hover) rather than the flat, static widget-card used
-                // elsewhere. Reserved for pages that specifically want that
-                // heavier, more "eye-catching" presentation (Features,
-                // region-type comparisons) rather than applied everywhere.
-                ".feature-card{background:var(--input-bg);border:1px solid var(--border);border-left:3px solid transparent;" +
-                "border-radius:10px;padding:20px 22px;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;}" +
-                ".feature-card:hover{transform:translateY(-4px);border-left-color:var(--accent);" +
-                "box-shadow:0 14px 28px rgba(0,0,0,.35);}" +
-                ".feature-card h3{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:16px;}" +
+                ".feature-card{background:var(--input-bg);border-radius:12px;padding:24px 26px;}" +
+                ".feature-card h3{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:19px;}" +
                 ".feature-card h3 .bi{color:var(--accent-bright);font-size:1.3em;}" +
                 ".feature-card ul{margin:0;padding-left:0;list-style:none;}" +
-                ".feature-card li{margin:0 0 8px;padding-left:22px;position:relative;font-size:13.5px;color:var(--text);}" +
+                ".feature-card li{margin:0 0 8px;padding-left:24px;position:relative;font-size:16px;color:var(--text);}" +
                 ".feature-card li:last-child{margin-bottom:0;}" +
                 ".feature-card li .bi{position:absolute;left:0;top:1px;color:var(--accent-bright);}" +
                 ".pill{display:inline-flex;align-items:center;gap:4px;padding:3px 11px;border-radius:999px;" +
-                "font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;}" +
+                "font-size:15.5px;font-weight:650;}" +
                 ".pill-yes{background:rgba(74,222,128,.15);color:var(--success);}" +
                 ".pill-no{background:rgba(153,158,166,.15);color:var(--muted);}" +
                 ".pill-warn{background:var(--danger-bg);color:var(--danger);}" +
                 ".feature-grid-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:20px;margin:0 0 8px;}" +
-                ".powered-group-label{flex:0 0 100%;text-align:center;font-size:11px;letter-spacing:.12em;" +
-                "text-transform:uppercase;color:var(--muted);margin:14px 0 2px;}" +
+                ".powered-group-label{flex:0 0 100%;text-align:center;font-size:14px;letter-spacing:.12em;" +
+                "color:var(--muted);margin:14px 0 2px;}" +
                 ".powered-group-label:first-child{margin-top:0;}" +
                 ".powered-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin:0 0 8px;}" +
                 ".powered-tile{flex:0 1 150px;min-width:130px;max-width:150px;text-align:center;" +
                 "background:var(--input-bg);border:1px solid var(--border);border-radius:10px;padding:16px 10px;}" +
                 ".powered-tile .bi{font-size:1.9rem;color:var(--accent-bright);display:block;margin-bottom:6px;}" +
-                ".powered-tile-title{font-weight:700;color:var(--text);font-size:13.5px;}" +
-                ".powered-tile-sub{font-size:11.5px;color:var(--muted);margin-top:2px;}" +
+                ".powered-tile-title{font-weight:700;color:var(--text);font-size:15.5px;}" +
+                ".powered-tile-sub{font-size:14px;color:var(--muted);margin-top:2px;}" +
                 ".perks-list{list-style:none;margin:0;padding:0;}" +
-                ".perks-list li{padding-left:24px;position:relative;margin:0 0 9px;font-size:13.5px;color:var(--text);}" +
+                ".perks-list li{padding-left:24px;position:relative;margin:0 0 9px;font-size:16px;color:var(--text);}" +
                 ".perks-list li .bi{position:absolute;left:0;top:2px;color:var(--accent-bright);}" +
                 // Search landing layout - structurally follows the reference
                 // grid-search page (hero-search/chips/trending/stat-strip)
@@ -20497,7 +20582,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // and Confluence's palette, with no external fonts/icon-CDN
                 // (this connector has to work with no internet egress).
                 ".subnav{display:flex;gap:6px;margin:0 0 24px;border-bottom:1px solid var(--border);}" +
-                ".subnav a{padding:10px 16px;font-size:13.5px;font-weight:700;color:var(--muted);" +
+                ".subnav a{padding:10px 16px;font-size:16px;font-weight:700;color:var(--muted);" +
                 "border-bottom:2px solid transparent;margin-bottom:-1px;}" +
                 ".subnav a.active{color:var(--accent-bright);border-bottom-color:var(--accent);}" +
                 ".subnav a:hover{color:var(--accent-bright);text-decoration:none;}" +
@@ -20508,8 +20593,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".bucket .ico{display:block;width:22px;height:22px;margin:0 0 10px;color:var(--accent-bright);}" +
                 ".trending-label .ico{color:var(--muted);}" +
                 ".hero-search-wrap{text-align:center;padding:6px 0 4px;}" +
-                ".hero-search-wrap .tagline{color:var(--muted);font-size:13px;font-weight:700;" +
-                "text-transform:uppercase;letter-spacing:1.2px;margin:0 0 20px;}" +
+                ".hero-search-wrap .tagline{color:var(--muted);font-size:18px;margin:0 0 20px;}" +
                 ".hero-search{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;" +
                 "margin:0 0 18px;position:relative;}" +
                 ".hero-search .search-input{flex:1;min-width:240px;max-width:480px;position:relative;}" +
@@ -20519,42 +20603,52 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 20px;}" +
                 ".trending{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;" +
                 "margin:0 0 20px;}" +
-                ".trending-label{color:var(--muted);font-size:11.5px;" +
-                "font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-right:2px;}" +
+                ".trending-label{color:var(--muted);font-size:15px;" +
+                "margin-right:2px;}" +
                 ".chip{background:var(--input-bg);border:1px solid var(--border);" +
-                "border-radius:999px;padding:8px 16px;font-size:12.5px;font-weight:700;color:var(--text);" +
-                "text-transform:uppercase;letter-spacing:.3px;cursor:pointer;font-family:inherit;}" +
+                "border-radius:999px;padding:8px 18px;font-size:15px;font-weight:600;color:var(--text);" +
+                "cursor:pointer;font-family:inherit;}" +
                 ".trending .chip{text-transform:none;font-weight:600;padding:6px 14px;color:var(--muted);}" +
                 ".chip:hover{border-color:var(--accent);color:var(--accent-bright);text-decoration:none;}" +
                 ".stat-strip{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;" +
                 "padding-top:18px;border-top:1px solid var(--border);}" +
-                ".stat-strip .stat{color:var(--muted);font-size:13px;}" +
+                ".stat-strip .stat{color:var(--muted);font-size:15px;}" +
                 ".stat-strip .stat strong{color:var(--accent-bright);font-size:15px;}" +
                 ".bucket-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;}" +
-                ".bucket{display:block;background:var(--input-bg);border:1px solid var(--border);" +
-                "border-radius:10px;padding:20px;text-decoration:none;" +
+                ".bucket{display:block;background:var(--input-bg);border:1px solid transparent;" +
+                "border-radius:12px;padding:22px;text-decoration:none;" +
                 "transition:border-color .15s ease,transform .15s ease;}" +
                 ".bucket:hover{border-color:var(--accent);transform:translateY(-2px);text-decoration:none;}" +
-                ".bucket .b-name{color:var(--text);font-weight:700;font-size:15px;margin-bottom:4px;}" +
-                ".bucket .b-count{color:var(--muted);font-size:12.5px;}" +
-                ".result-card{background:var(--input-bg);border:1px solid var(--border);border-radius:8px;" +
-                "padding:14px 16px;margin:0 0 10px;}" +
+                ".bucket .b-name{color:var(--text);font-weight:650;font-size:18px;margin-bottom:4px;}" +
+                ".bucket .b-count{color:var(--muted);font-size:15px;}" +
+                ".result-card{background:var(--input-bg);border-radius:12px;padding:20px 22px;margin:0 0 12px;}" +
                 ".result-badge{display:inline-block;background:var(--accent-tint);color:var(--accent-bright);" +
-                "font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;" +
+                "font-size:15.5px;font-weight:650;" +
                 "padding:3px 9px;border-radius:999px;margin-bottom:6px;}" +
-                ".result-card h3{margin:4px 0 4px;font-size:15px;}" +
-                ".result-meta{color:var(--muted);font-size:12.5px;margin:0 0 4px;}" +
-                ".result-desc{color:var(--text);font-size:13.5px;margin:0;}" +
+                ".result-card h3{margin:4px 0 4px;}" +
+                ".result-meta{color:var(--muted);font-size:15px;margin:0 0 4px;}" +
+                ".result-desc{color:var(--text);font-size:16px;margin:0;}" +
                 ".ac-box{display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;" +
                 "background:var(--card-bg);border:1px solid var(--border);border-radius:8px;" +
                 "box-shadow:0 12px 28px rgba(0,0,0,.5);z-index:20;overflow:hidden;}" +
-                ".ac-item{padding:9px 14px;font-size:13.5px;cursor:pointer;}" +
+                ".ac-item{padding:9px 14px;font-size:15.5px;cursor:pointer;}" +
                 ".ac-item.active,.ac-item:hover{background:var(--accent-tint);color:var(--accent-bright);}" +
                 "pre{background:var(--input-bg);border:1px solid var(--border);border-radius:8px;" +
-                "padding:12px 14px;font-size:12.5px;line-height:1.5;overflow-x:auto;color:var(--text);}" +
-                "@media(max-width:480px){.card{padding:20px 18px;}.page{padding:18px 0 40px;}" +
-                ".hero{padding:24px 18px;}.hero h1{font-size:22px;}.site-header,.site-main,.hero," +
-                ".site-footer{padding-left:16px;padding-right:16px;}}" +
+                "padding:12px 14px;font-size:14.5px;line-height:1.5;overflow-x:auto;color:var(--text);}" +
+                "@media(max-width:860px){.site-header{position:static;padding:0 18px;background:var(--dark);}" +
+                ".site-header-inner{padding:14px 0;gap:10px 18px;}.site-actions{margin-left:auto;order:2;}" +
+                ".site-nav{order:3;flex:1 0 100%;flex-wrap:wrap;gap:6px 18px;}" +
+                ".nav-dropdown .dropdown-menu{right:auto;left:0;}" +
+                ".hero{padding:44px 18px 26px;}.site-main,.site-footer{padding-left:18px;padding-right:18px;}" +
+                ".hero.hero-home{padding:90px 18px 44px;min-height:min(680px,82vh);background-position:14% 45%;}" +
+                ".hero.hero-home::after{background:linear-gradient(180deg,rgba(7,11,31,.3),rgba(7,11,31,.62) 45%,var(--bg));}" +
+                ".content-card{padding:22px 20px;}.home-section{margin-bottom:60px;}" +
+                ".places,.home-split,.home-steps ol{grid-template-columns:1fr;gap:16px;}.places{grid-auto-rows:240px;}" +
+                ".place:first-child{grid-row:auto;}.home-split{gap:26px;}.home-split img{height:270px;}" +
+                ".home-steps{padding:36px 24px;}.home-steps ol{gap:24px;}" +
+                ".facts th,.facts td{display:block;width:auto;padding:16px 0 0;}.facts td{border:none;padding:2px 0 16px;}" +
+                // A wide table scrolls inside itself instead of making the whole page scroll sideways.
+                "table:not(.facts){display:block;overflow-x:auto;}}" +
                 // Persistent left sidebar app-shell for logged-in pages -
                 // structurally modeled on 3RD Rock Grid's own resident panel
                 // (icon-labeled nav list, user identity block up top, Log Out
@@ -20575,13 +20669,13 @@ namespace OpenSim.Server.Handlers.WebInterface
                 "background:linear-gradient(135deg,var(--accent),var(--teal));" +
                 "color:#fff;font-weight:700;font-size:15px;display:flex;align-items:center;" +
                 "justify-content:center;flex-shrink:0;}" +
-                ".sidebar-user-name{color:var(--text);font-size:13.5px;font-weight:700;" +
+                ".sidebar-user-name{color:var(--text);font-size:15.5px;font-weight:700;" +
                 "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}" +
-                ".sidebar-user-role{color:var(--muted);font-size:12px;text-transform:uppercase;" +
-                "letter-spacing:.3px;margin-top:2px;}" +
+                ".sidebar-user-role{color:var(--muted);font-size:15.5px;" +
+                "margin-top:2px;}" +
                 ".sidebar-nav{flex:1;padding:14px 12px;}" +
-                ".sidebar-nav-label{color:var(--muted);font-size:11.5px;font-weight:700;" +
-                "text-transform:uppercase;letter-spacing:.5px;padding:14px 10px 6px;}" +
+                ".sidebar-nav-label{color:var(--muted);font-size:14.5px;font-weight:600;" +
+                "padding:14px 10px 6px;}" +
                 ".sidebar-nav-label:first-child{padding-top:4px;}" +
                 // Collapsible sidebar groups (Avatars/Account) - plain
                 // <details>/<summary>, same "no JS needed" approach as the
@@ -20591,16 +20685,16 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".sidebar-nav-group summary.sidebar-nav-label{cursor:pointer;display:flex;" +
                 "align-items:center;justify-content:space-between;list-style:none;margin-bottom:2px;}" +
                 ".sidebar-nav-group summary.sidebar-nav-label::-webkit-details-marker{display:none;}" +
-                ".sidebar-nav-group summary .bi-chevron-down{font-size:11px;transition:transform .15s;}" +
+                ".sidebar-nav-group summary .bi-chevron-down{font-size:14px;transition:transform .15s;}" +
                 ".sidebar-nav-group[open] summary .bi-chevron-down{transform:rotate(180deg);}" +
                 ".sidebar-nav a{display:flex;align-items:center;gap:10px;padding:10px 10px;" +
-                "border-radius:6px;font-size:15px;font-weight:600;color:var(--text);margin-bottom:2px;}" +
+                "border-radius:6px;font-size:16px;color:var(--text);margin-bottom:2px;}" +
                 ".sidebar-nav a .bi{font-size:17px;width:18px;text-align:center;flex-shrink:0;}" +
                 ".sidebar-nav a:hover{background:var(--accent-tint);color:var(--accent-bright);" +
                 "text-decoration:none;}" +
                 ".sidebar-nav a.active{background:var(--accent-tint);color:var(--accent-bright);}" +
                 ".sidebar-logout{display:flex;align-items:center;gap:10px;padding:14px 20px;" +
-                "border-top:1px solid var(--border);color:var(--danger);font-size:13.5px;font-weight:600;}" +
+                "border-top:1px solid var(--border);color:var(--muted);font-size:15.5px;}" +
                 ".sidebar-logout:hover{background:var(--danger-bg);text-decoration:none;}" +
                 ".app-main{flex:1;min-width:0;display:flex;flex-direction:column;}" +
                 ".app-topbar{display:flex;align-items:center;justify-content:space-between;" +
@@ -20610,7 +20704,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".sidebar-toggle{display:none;background:transparent;border:none;color:var(--text);" +
                 "font-size:20px;padding:4px 8px;margin:0;cursor:pointer;}" +
                 ".app-topbar .site-nav{gap:16px;}" +
-                ".app-topbar .site-nav a{font-size:13px;}" +
+                ".app-topbar .site-nav a{font-size:15.5px;}" +
                 "@media(max-width:900px){.app-sidebar{position:fixed;left:-260px;top:0;bottom:0;z-index:100;" +
                 "transition:left .2s ease;box-shadow:0 0 32px rgba(0,0,0,.6);}" +
                 ".app-sidebar.open{left:0;}.sidebar-toggle{display:block;}" +

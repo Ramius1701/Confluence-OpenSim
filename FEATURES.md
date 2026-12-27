@@ -45,32 +45,28 @@ alongside the existing support-ticket system.
   Life's status-page form: "Investigating" when it starts, "Resolved" added when it ends (Aurora shows it as ongoing,
   then over). A change is reported once two checks a minute apart agree, so one slow answer is not an outage. Hidden regions never appear. The history is kept
   in memory for seven days and starts again when Robust restarts.
-- Home/splash, ordered as a real pitch (stats/activity → the pitch →
-  trust, backing up what the pitch just claimed → proof of activity →
-  CTA at the very bottom → utility links): a free-first-region banner
-  (see Store below — admin-configurable which region type, if any, and
-  whether to show it here at all), a "Popular Regions" list naming up
-  to 5 currently-populated regions with direct teleport links (admin-
-  togglable — real regions and live avatar counts shown to anonymous
-  visitors is a real privacy tradeoff, not every grid owner may want to
-  make it), the "Why [grid]?" feature-card pitch (every card with its
-  own icon and color), an admin-curated photo showcase ("See the
-  World" — operator drops image files into a `GridGallery` folder,
-  then captions/orders/enables each one from the admin console, no
-  upload form needed), a staff directory ("Grid Team" — admin picks
-  existing accounts by name, each with a direct in-site Message link),
-  resident-submitted admin-approved testimonials (self-service at
-  `/testimonial`; an edit always resets a quote to unpublished so
-  nothing bypasses moderation), Upcoming Events paired with Featured
-  Classifieds, and Hypergrid Address paired with Confluence Economy
-  stats. Hypergrid Address is for a different audience (an existing
-  OpenSim user who already has an account elsewhere) than the pitch
-  above it, which is why it sits near the bottom rather than the
-  middle. The gallery/team/testimonials mechanisms are empty and
-  theme-agnostic — any grid owner populates them with their own
-  content; Confluence itself never bakes in a specific identity.
-- Self-service sign-up with a starting-region picker (defaults to the
-  grid's `DefaultRegion`-flagged regions) and an optional avatar-
+- Home page written for two readers: somebody who has never tried a
+  virtual world and somebody coming from Second Life. A photo with a
+  headline and sign-up button, live "Open now" figures, the
+  free-first-region offer (see Store below), places to go (the photos
+  enabled in the Homepage Gallery, plus up to 5 busy regions —
+  admin-togglable, since live avatar locations are a privacy
+  tradeoff), three steps to get in, a "Coming from Second Life?" table
+  (the region price comes from the store), testimonials, news, events,
+  classifieds and the Hypergrid address. Headline, introduction and
+  extra lines for that table are edited in Grid Settings > Home Page.
+  Testimonials are self-service at `/testimonial` and admin-approved;
+  an edit returns a quote to unpublished. The staff list ("Grid Team")
+  is on the About page. All of it is empty or neutral until a grid
+  owner fills it in; no specific identity is baked in.
+- One look on every page: the same header photo, colors and buttons on
+  public pages, resident and admin pages, and the viewer's login screen.
+  Drop `hero.jpg` (about 2000 pixels wide) next to `logo.*` in the
+  `WebBranding` folder beside Robust; without one a plain gradient is
+  shown.
+- Self-service sign-up. New residents get the grid's first
+  `DefaultRegion` as their home, normally its welcome area, so flag
+  only that one. There is an optional avatar-
   selection starter-look carousel — admin-curated "model" accounts
   (dressed up in-world like any normal avatar, no separate archive
   format) a new resident can pick from to start already looking like
@@ -192,7 +188,7 @@ alongside the existing support-ticket system.
   carousel: pick which existing account is the model by name, set
   display order, enable/disable a tile.
 - Grid Settings > Homepage Gallery, Testimonials, and Grid Team — the
-  admin side of the home-page identity features above: caption/order/
+  admin side of the identity features above: caption/order/
   enable already-dropped showcase photos; approve, order, or reject
   resident-submitted testimonials; add staff by account name with a
   role and optional bio.

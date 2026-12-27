@@ -30757,3 +30757,24 @@ empty-password check (owner OK needed).
   worn from the ground staying gone after a restart.
 - Full suite before the push: every test passed at least once. Two failed once each: MoneyTransferTests (a timeout under
   load) and NotecardReadersSharingAPrimTests, which fails about 4% of runs on the previous build too.
+
+## 2026-12-27 — WebUI: one inviting look on every page, home page for newcomers
+
+- Why: the owner found the site looked like a dashboard. It should speak to people leaving Second Life and to complete
+  newcomers, and what visitors see on the main page should carry over into all pages.
+- Shared styles, header and page title rewritten in WebInterfaceServiceConnector.cs: header photo from
+  `WebBranding/hero.*` (route `/static/site-hero`), larger text, no boxed page, no uppercase labels. Pages without their
+  own heading (Store, Search) now show their name instead of the grid's.
+- Home page rewritten; new Grid Settings > Home Page (headline, introduction, Second Life section and its extra lines).
+  Economy figures, feature boxes and the staff list left the home page; the staff list is on About.
+- Features starts with what a resident can do, the platform details follow. Get a Viewer starts with three steps.
+- The viewer's login screen and the Destination Guide use the same colors; without WebSplash photos the login screen
+  shows the site photo instead of a white page.
+- Sign-up and Create Avatar no longer ask for a region: a new account's home is the first DefaultRegion. The order of
+  several default regions is whatever the database returns, so only the welcome area should carry that flag. Another hub
+  can be a FallbackRegion, but then it loses its early place in a rolling restart.
+- Checked on a private test server (SQLite): every page address opened as an admin without an unhandled error, 15 public
+  pages fit a phone's width, both test accounts got the welcome area as home, settings saved by an admin only and
+  escaped on output. GridStatusFeedTests and WebRegionStatusCacheTests pass (10).
+- Found, not fixed: on SQLite, SQLiteRegionData compares region positions as text, so range lookups (world map, region
+  counts) find nothing. MySQL and MariaDB are not affected.
