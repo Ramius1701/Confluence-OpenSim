@@ -2047,10 +2047,10 @@ namespace OpenSim.Server.Handlers.WebInterface
         private void HandleWelcome(IOSHttpRequest request, IOSHttpResponse response)
         {
             string gridName = GetSetting("GridName", m_gridName);
-            string welcomeMessage = GetWebSafeWelcomeMessage();
-            string tagline = string.IsNullOrEmpty(welcomeMessage)
-                    ? "Explore. Build. Connect."
-                    : TruncateText(welcomeMessage, 90);
+            bool isViewer = IsViewerRequest(request, response);
+            // The grid's name is right beside it, so a greeting that only repeats the name is left out.
+            string welcomeMessage = GetWebSafeWelcomeMessage() ?? string.Empty;
+            string tagline = welcomeMessage.Contains(gridName, StringComparison.OrdinalIgnoreCase) ? string.Empty : TruncateText(welcomeMessage, 90);
             bool allowRegistration = GetSetting("AllowRegistration", "true") == "true";
 
             // Same split as HandleHome above - online-now counts every
@@ -2070,48 +2070,25 @@ namespace OpenSim.Server.Handlers.WebInterface
             StringBuilder sb = new StringBuilder(WelcomeCompactCss);
             sb.Append(RenderWelcomeSlideshow());
 
+            // This page has about 1024 x 670 pixels in Firestorm's login window: what somebody needs before logging in comes
+            // first, the residents' ads below it.
             sb.Append("<div class=\"welcome-topbar\">");
-            if (HasSiteLogo)
-                sb.Append("<div class=\"welcome-brand\"><img class=\"welcome-brand-logo\" src=\"/static/site-logo\" alt=\"\"><div>");
-            else
-                sb.Append("<div class=\"welcome-brand\"><span class=\"welcome-brand-mark\">")
-                  .Append(Html(gridName.Length > 0 ? gridName.Substring(0, 1) : "?")).Append("</span><div>");
-            sb
-              .Append("<div class=\"welcome-brand-name\">").Append(Html(gridName)).Append("</div>")
-              .Append("<div class=\"welcome-tagline\">").Append(Html(tagline)).Append("</div></div></div>");
-            sb.Append("<div class=\"welcome-topstats\">");
-            sb.Append("<span class=\"welcome-online-badge\">&#9679; Online</span>");
-            if (m_GridUserService != null)
-                sb.Append("<span>").Append(onlineNow.ToString("N0")).Append(" online now</span>");
-            sb.Append("<span>").Append(regions.Count.ToString("N0")).Append(" regions to explore</span>");
-            if (allowRegistration)
-                sb.Append("<a class=\"welcome-join-cta\" href=\"").Append(BasePath).Append("/register\">Free to Join</a>");
-            sb.Append("</div></div>");
-
-            // Multi-item ticker, not a single boxed announcement -
-            // RenderAnnouncement (a distinct admin-set notice with its own
-            // color/title) still renders separately right below, since
-            // squeezing it into ticker rows would lose that.
-            if (m_NewsService != null)
+            if (isViewer)
             {
-                List<NewsItem> newsItems = m_NewsService.GetNews(0, 5);
-                if (newsItems.Count > 0)
-                {
-                    sb.Append("<div class=\"welcome-ticker\"><span class=\"welcome-ticker-label\">News</span>")
-                      .Append("<div class=\"welcome-ticker-track\">");
-                    for (int i = 0; i < newsItems.Count; i++)
-                    {
-                        if (i > 0)
-                            sb.Append("<span class=\"welcome-ticker-sep\">&middot;</span>");
-                        sb.Append("<span>").Append(Html(newsItems[i].Title)).Append("</span>");
-                    }
-                    sb.Append("</div></div>");
-                }
+                sb.Append("<div class=\"welcome-brand\">");
+                if (HasSiteLogo)
+                    sb.Append("<img class=\"welcome-brand-logo\" src=\"/static/site-logo\" alt=\"\">");
+                sb.Append("<div><div class=\"welcome-brand-name\">").Append(Html(gridName)).Append("</div>");
+                if (tagline.Length > 0)
+                    sb.Append("<div class=\"welcome-tagline\">").Append(Html(tagline)).Append("</div>");
+                sb.Append("</div></div>");
             }
+            sb.Append("<div class=\"welcome-topstats\">");
+            if (onlineNow > 0)
+                sb.Append("<span>").Append(onlineNow.ToString("N0")).Append(onlineNow == 1 ? " person" : " people").Append(" online</span>");
+            sb.Append("<span>").Append(regions.Count.ToString("N0")).Append(regions.Count == 1 ? " place" : " places").Append(" open</span></div></div>");
 
             sb.Append(RenderAnnouncement());
-
-            sb.Append("<div class=\"welcome-stack\">");
 
             bool showPeople = GetSetting("ShowBusiestRegions", "true") == "true";
             Dictionary<UUID, int> people = new Dictionary<UUID, int>();
@@ -2120,35 +2097,66 @@ namespace OpenSim.Server.Handlers.WebInterface
                 foreach (GridUserInfo user in m_GridUserService.GetOnlineUsers(new HashSet<string>(regions.Select(region => region.RegionID.ToString()))))
                     people[user.LastRegionID] = people.TryGetValue(user.LastRegionID, out int here) ? here + 1 : 1;
             }
-            List<GridRegion> liveliest = regions.OrderByDescending(region => people.TryGetValue(region.RegionID, out int here) ? here : 0)
-                    .ThenBy(region => region.RegionName, StringComparer.OrdinalIgnoreCase).Take(8).ToList();
 
-            string events = RenderUpcomingEvents(6);
-            string regionList = RenderRegionListCompact(liveliest, people, IsViewerRequest(request, response));
-            if (regionList.Length > 0 && regions.Count > liveliest.Count)
-                regionList += "<p class=\"welcome-more-link\"><a href=\"" + BasePath + "/worldmap\">View all " + regions.Count + " regions</a></p>";
-            string classifieds = RenderFeaturedClassifieds(6);
-
-            // Where to go and what is on, then the residents' ads; the money figures close the page.
-            sb.Append("<div class=\"welcome-2col\">");
-            foreach (string box in new[] { regionList, events, classifieds })
+            sb.Append("<div class=\"welcome-main\"><section class=\"welcome-places\"><h2>").Append(isViewer ? "Where do you want to arrive?" : "Where to go").Append("</h2>");
+            if (regions.Count == 0)
+                sb.Append("<p>No region is open right now. Please try again later.</p>");
+            else if (isViewer)
+                sb.Append("<p>Fill in your name and password below, then choose a place to log in there.</p>");
+            sb.Append("<div class=\"welcome-tiles\">");
+            // Places with people first, then places with a photo in the gallery.
+            HashSet<string> withPhoto = new HashSet<string>(EnabledGalleryEntries().Select(e => e.Region ?? string.Empty), StringComparer.OrdinalIgnoreCase);
+            foreach (GridRegion region in regions.OrderByDescending(r => people.TryGetValue(r.RegionID, out int n) ? n : 0)
+                    .ThenByDescending(r => withPhoto.Contains(r.RegionName)).ThenBy(r => r.RegionName, StringComparer.OrdinalIgnoreCase).Take(6))
             {
-                if (!string.IsNullOrEmpty(box))
-                    sb.Append("<div class=\"welcome-box\">").Append(box).Append("</div>");
+                sb.Append("<a class=\"welcome-tile\" href=\"").Append(Html(isViewer ? BuildLocationLoginUrl(region.RegionName) : RegionPageUrl(region))).Append("\">")
+                  .Append(RegionPicture(region)).Append("<span><strong>").Append(Html(region.RegionName)).Append("</strong>");
+                if (people.TryGetValue(region.RegionID, out int here))
+                    sb.Append(here).Append(here == 1 ? " person here" : " people here");
+                sb.Append("</span></a>");
             }
             sb.Append("</div>");
+            if (regions.Count > 6)
+                sb.Append("<p class=\"welcome-more\"><a href=\"").Append(BasePath).Append("/destinations\" target=\"_blank\">See all places</a></p>");
+            sb.Append("</section><div class=\"welcome-side\">");
 
-            string economy = RenderEconomyStats();
-            if (!string.IsNullOrEmpty(economy))
-                sb.Append("<div class=\"welcome-box\">").Append(economy).Append("</div>");
+            sb.Append("<section class=\"welcome-box\"><h2>First time here?</h2><p>Walk with the arrow keys. Press Enter to talk. If you get lost, press Ctrl+Shift+H to go home.</p><p><a href=\"")
+              .Append(BasePath).Append("/help#first-steps\" target=\"_blank\">Your first ten minutes</a></p>");
+            if (allowRegistration)
+                sb.Append("<p><a class=\"welcome-join-cta\" href=\"").Append(BasePath).Append("/register\" target=\"_blank\">Create a free account</a></p>");
+            sb.Append("</section>");
 
-            sb.Append("</div>");
+            List<EventItem> events = m_EventsService?.GetUpcoming(0, 3);
+            if (events != null && events.Count > 0)
+            {
+                sb.Append("<section class=\"welcome-box\"><h2>Coming up</h2><ul class=\"welcome-list\">");
+                foreach (EventItem ev in events)
+                    sb.Append("<li><a href=\"").Append(BasePath).Append("/events\" target=\"_blank\">").Append(Html(ev.Title)).Append("</a><time datetime=\"")
+                      .Append(ev.EventDate.ToString("yyyy-MM-ddTHH:mm:ss")).Append("Z\">").Append(Html(ev.EventDate.ToString("MMM d, h:mm tt"))).Append(" UTC</time></li>");
+                sb.Append("</ul></section>").Append(LocalTimeScript);
+            }
 
-            sb.Append("<div class=\"welcome-footer\">");
-            sb.Append("<span>&#9679; Total Online Now: ").Append(onlineNow.ToString("N0")).Append("</span>");
-            sb.Append("<a href=\"").Append(BasePath).Append("/\">Visit Our Main Site</a>");
-            sb.Append("<span>&copy; ").Append(DateTime.UtcNow.Year).Append(" ").Append(Html(gridName)).Append("</span>");
-            sb.Append("</div>");
+            List<NewsItem> news = m_NewsService?.GetNews(0, 3);
+            if (news != null && news.Count > 0)
+            {
+                sb.Append("<section class=\"welcome-box\"><h2>News</h2><ul class=\"welcome-list\">");
+                foreach (NewsItem item in news)
+                    sb.Append("<li><a href=\"").Append(BasePath).Append("/news\" target=\"_blank\">").Append(Html(item.Title)).Append("</a></li>");
+                sb.Append("</ul></section>");
+            }
+            sb.Append("</div></div>");
+
+            string classifieds = RenderFeaturedClassifieds(3);
+            if (classifieds.Length > 0)
+                sb.Append("<div class=\"welcome-ads\"><section class=\"welcome-box\">").Append(classifieds).Append("</section></div>");
+
+            if (isViewer)
+            {
+                sb.Append("<div class=\"welcome-footer\">");
+                foreach ((string url, string text) in new[] { ("/", "Our website"), ("/help", "Help"), ("/support", "Support"), ("/gridstatus", "Status") })
+                    sb.Append("<a href=\"").Append(BasePath).Append(url).Append("\" target=\"_blank\">").Append(text).Append("</a>");
+                sb.Append("</div>");
+            }
 
             WriteAdaptivePage(request, response, gridName, sb.ToString());
         }
@@ -2256,12 +2264,6 @@ namespace OpenSim.Server.Handlers.WebInterface
                 "body{font-size:15px;}" +
                 "h2{font-size:17px;margin:0 0 10px;}" +
                 "p{margin:0 0 10px;}" +
-                ".welcome-more-link{text-align:center;font-size:13.5px;margin-top:12px;}" +
-                ".stats-grid{gap:12px;}" +
-                ".stat-card{padding:12px 14px;}" +
-                ".stat-value{font-size:20px;}" +
-                ".stat-label{font-size:12.5px;}" +
-                ".stat-sub{font-size:12px;}" +
                 ".widget-grid{gap:10px;}" +
                 ".widget-card{padding:12px 14px;}" +
                 ".widget-card h3{font-size:15px;margin:0 0 5px;}" +
@@ -2313,105 +2315,39 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // grid is alive" stats and the join CTA right, replacing the
                 // earlier centered title-over-photo treatment (redundant
                 // once the grid name lives here instead).
-                ".welcome-topbar{display:flex;justify-content:space-between;align-items:center;" +
-                "flex-wrap:wrap;gap:16px;max-width:1300px;margin:0 auto;padding:20px 24px;}" +
+                ".site-main,.page{padding:0;margin:0 auto;max-width:none;width:100%;}" +
+                ".welcome-topbar,.welcome-main,.welcome-ads,.welcome-footer{max-width:1240px;margin:0 auto;padding:0 24px;}" +
+                ".welcome-topbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:16px;padding-bottom:12px;}" +
                 ".welcome-brand{display:flex;align-items:center;gap:12px;}" +
                 ".welcome-brand-logo{width:42px;height:42px;flex-shrink:0;display:block;}" +
-                ".welcome-brand-mark{display:flex;align-items:center;justify-content:center;width:40px;" +
-                "height:40px;border-radius:10px;background:var(--accent);color:#fff;font-weight:800;" +
-                "font-size:18px;flex-shrink:0;}" +
-                ".welcome-brand-name{font-size:19px;font-weight:800;color:#fff;" +
-                "text-shadow:0 1px 4px rgba(0,0,0,.6);}" +
-                ".welcome-tagline{font-size:12.5px;color:#d8dce3;text-shadow:0 1px 3px rgba(0,0,0,.6);}" +
-                ".welcome-topstats{display:flex;align-items:center;flex-wrap:wrap;gap:18px;font-size:13px;" +
-                "color:#e8eaed;text-shadow:0 1px 3px rgba(0,0,0,.6);}" +
-                ".welcome-online-badge{display:inline-flex;align-items:center;gap:6px;color:var(--success);" +
-                "font-weight:700;}" +
-                ".welcome-join-cta{display:inline-block;background:var(--dawn);color:var(--dawn-ink);text-shadow:none;" +
-                "text-decoration:none;font-weight:700;padding:8px 18px;border-radius:40px;" +
-                "font-size:14px;}" +
+                ".welcome-brand-name{font-size:23px;font-weight:800;line-height:1.2;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.7);}" +
+                ".welcome-tagline{font-size:13.5px;color:#e3e6f2;text-shadow:0 1px 4px rgba(0,0,0,.7);}" +
+                ".welcome-topstats{display:flex;gap:18px;font-size:14px;color:#f0eff9;text-shadow:0 1px 4px rgba(0,0,0,.7);}" +
+                ".welcome-main{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:20px;align-items:start;}" +
+                ".welcome-places>h2{font-size:22px;margin:4px 0 2px;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.7);}" +
+                ".welcome-places>p{color:#f0eff9;text-shadow:0 1px 4px rgba(0,0,0,.8);}" +
+                ".welcome-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}" +
+                ".welcome-tile{position:relative;display:block;height:190px;border-radius:14px;overflow:hidden;background:linear-gradient(150deg,#2a1b57,#6d4152);" +
+                "box-shadow:0 6px 18px rgba(0,0,0,.45);outline:2px solid transparent;color:#fff;}" +
+                ".welcome-tile:hover,.welcome-tile:focus{outline-color:var(--dawn);text-decoration:none;color:#fff;}" +
+                ".welcome-tile img{width:100%;height:100%;object-fit:cover;display:block;}" +
+                ".welcome-tile span{position:absolute;left:0;right:0;bottom:0;padding:34px 14px 10px;font-size:13px;line-height:1.35;" +
+                "background:linear-gradient(transparent,rgba(7,11,31,.92));}" +
+                ".welcome-tile strong{display:block;font-size:16px;}" +
+                ".welcome-more{margin:12px 0 0;}" +
+                ".welcome-side{display:flex;flex-direction:column;gap:12px;}" +
+                ".welcome-box{background:rgba(12,18,48,.88);border-radius:14px;padding:16px 18px;box-shadow:0 6px 18px rgba(0,0,0,.4);}" +
+                ".welcome-box p:last-child{margin-bottom:0;}" +
+                ".welcome-list{list-style:none;margin:0;padding:0;}.welcome-list li{margin:0 0 8px;}.welcome-list li:last-child{margin:0;}" +
+                ".welcome-list time{display:block;color:var(--muted);font-size:13px;}" +
+                ".welcome-join-cta{display:inline-block;background:var(--dawn);color:var(--dawn-ink);font-weight:700;padding:8px 18px;border-radius:40px;font-size:14px;}" +
                 ".welcome-join-cta:hover{filter:brightness(1.08);color:var(--dawn-ink);text-decoration:none;}" +
-                // News ticker - several headlines in one compact bar rather
-                // than a single boxed announcement.
-                ".welcome-ticker{display:flex;align-items:center;gap:14px;max-width:1300px;margin:0 auto;" +
-                "padding:8px 24px;background:rgba(12,18,48,.72);border-top:1px solid rgba(255,255,255,.08);" +
-                "border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap;}" +
-                ".welcome-ticker-label{color:var(--accent-bright);font-weight:800;font-size:11.5px;" +
-                "letter-spacing:.5px;flex-shrink:0;}" +
-                ".welcome-ticker-track{display:flex;flex-wrap:wrap;gap:10px;font-size:13px;color:#e8eaed;}" +
-                ".welcome-ticker-sep{color:var(--muted);}" +
-                // Main content stack - full-width boxes (Classifieds+Economy
-                // side by side, then Events, then Regions), replacing the
-                // earlier edge-pinned/wrapping-tile column layouts.
-                ".welcome-stack{max-width:1300px;margin:0 auto;padding:20px 24px 50px;display:flex;" +
-                "flex-direction:column;gap:20px;}" +
-                ".welcome-2col{display:flex;gap:20px;flex-wrap:wrap;}" +
-                // The floating translucent box itself - WhiteCore's
-                // #regionbox/#infobox/#news/#gridstatus (semi-transparent,
-                // rounded, shadowed) and osloginscreen's .boxtext, adapted to
-                // this site's own dark palette instead of copying their
-                // literal colors.
-                ".welcome-box{background:rgba(12,18,48,.86);border:1px solid rgba(255,255,255,.08);" +
-                "border-radius:14px;padding:18px 20px;backdrop-filter:blur(3px);" +
-                "box-shadow:0 8px 24px rgba(0,0,0,.45);}" +
-                ".welcome-2col>.welcome-box{flex:1 1 320px;}" +
-                ".welcome-2col>.welcome-box-wide{flex:2 1 420px;}" +
-                ".welcome-box h2:first-child{margin-top:0;}" +
-                ".welcome-region-list{list-style:none;margin:0;padding:0;}" +
-                ".welcome-region-list li{display:flex;justify-content:space-between;align-items:center;" +
-                "padding:8px 0;border-bottom:1px solid var(--border);font-size:14px;}" +
-                ".welcome-region-list li:last-child{border-bottom:none;}" +
-                ".welcome-region-coords{color:var(--muted);font-size:12.5px;}" +
-                // Closing stat/link bar - matches the reference's own
-                // "Total Online Now" footer rather than the page just
-                // stopping after the last content block.
-                ".welcome-footer{display:flex;justify-content:space-between;align-items:center;" +
-                "flex-wrap:wrap;gap:10px;max-width:1300px;margin:0 auto;padding:16px 24px 30px;" +
-                "border-top:1px solid rgba(255,255,255,.08);font-size:12.5px;color:#c3c8d1;}" +
-                ".welcome-footer a{color:var(--accent-bright);}" +
-                "@media (max-width:600px){.welcome-brand-name{font-size:16px;}" +
-                ".welcome-topstats{gap:10px;font-size:12px;}}" +
+                ".welcome-ads{padding-top:20px;}" +
+                ".welcome-footer{display:flex;flex-wrap:wrap;gap:20px;padding-top:18px;padding-bottom:24px;font-size:14px;text-shadow:0 1px 4px rgba(0,0,0,.8);}" +
+                "@media (max-width:820px){.welcome-main{grid-template-columns:1fr;}}" +
+                "@media (max-width:600px){.welcome-tiles{grid-template-columns:repeat(2,minmax(0,1fr));}.welcome-tile{height:150px;}}" +
                 "</style>";
 
-        // Plain name + coordinates + teleport link, no map-tile thumbnail -
-        // used on the login splash's region column. Started as a grid of
-        // thumbnail cards (RenderRegionListWidget, since removed - this
-        // replaced its only call site), but that was too heavy for a
-        // column this narrow (per explicit feedback after seeing it live);
-        // a list reads fine at that width and matches osloginscreen's own
-        // regionlist.php, which is plain text rows too, not thumbnails.
-        private string RenderRegionListCompact(List<GridRegion> regions, Dictionary<UUID, int> people, bool isViewerContext)
-        {
-            if (regions.Count == 0)
-                return string.Empty;
-
-            StringBuilder sb = new StringBuilder();
-            sb.Append("<h2>Where to go</h2><ul class=\"welcome-region-list\">");
-            foreach (GridRegion region in regions)
-            {
-                // This page is always pre-login when rendered inside the
-                // viewer's own panel - see this class's own HandleWelcome
-                // comment. location_login (not /app/teleport/) is the
-                // command that fills the Start Location box instead of
-                // trying to run a teleport with no session yet - see
-                // BuildLocationLoginUrl's own comment for why. A real
-                // external browser gets hop:// instead, since
-                // location_login is explicitly blocked from that context.
-                string tp = isViewerContext
-                        ? BuildLocationLoginUrl(region.RegionName)
-                        : BuildHopUrl(region.RegionName);
-                sb.Append("<li><a href=\"").Append(Html(tp)).Append("\">").Append(Html(region.RegionName)).Append("</a>")
-                  .Append("<span class=\"welcome-region-coords\">")
-                  .Append(people.TryGetValue(region.RegionID, out int here) ? here + (here == 1 ? " person here" : " people here") : string.Empty)
-                  .Append("</span></li>");
-            }
-            sb.Append("</ul>");
-            return sb.ToString();
-        }
-
-        // "Upcoming Events" splash widget - see EventItem's class-level
-        // comment for why this is admin-managed rather than a full
-        // in-world event system.
         private string RenderUpcomingEvents(int count)
         {
             string cards = RenderEventCards(count);

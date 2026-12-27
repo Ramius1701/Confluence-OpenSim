@@ -30817,3 +30817,15 @@ empty-password check (owner OK needed).
   exists (they were listed by id).
 - Checked on the private test server: trial charged, first free after it even with a paid one before, second charged,
   second avatar of the same person charged; banned and deleted accounts gone from both searches.
+
+## 2026-12-27 — The viewer's login screen rebuilt
+
+- Made for Firestorm's login window (about 1024 x 670): up to six places as pictures (gallery photo, else the map
+  picture), places with people first; a short "First time here?" box; the next three events and the latest news as
+  links; residents' ads below. Money figures, the second online count and the name repeated in the greeting are gone.
+- Clicking a place in the viewer sets it as the arrival point and logs in (`secondlife:///app/location_login`, read from
+  Firestorm's source). Links to the website open outside the login window.
+- Background photos still come from `WebSplash/`.
+- Checked on the private test copy: 118 addresses without a server error, 10 related tests pass, phone width fits. Not yet
+  tried in Firestorm itself.
+- The previous batch (7e439a227f, Build 944) is deployed, live and checked.
