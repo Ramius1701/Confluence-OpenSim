@@ -708,7 +708,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             return string.IsNullOrWhiteSpace(value) ? defaultValue : value;
         }
 
-        // Every WritePage/WriteAdaptivePage title across this connector used
+        // Every WritePage title across this connector used
         // to hardcode the literal "Confluence Grid" instead of the
         // operator's actual configured name - harmless-looking, but every
         // browser tab on every real deployment (not just this one) said
@@ -2073,16 +2073,15 @@ namespace OpenSim.Server.Handlers.WebInterface
             // This page has about 1024 x 670 pixels in Firestorm's login window: what somebody needs before logging in comes
             // first, the residents' ads below it.
             sb.Append("<div class=\"welcome-topbar\">");
-            if (isViewer)
-            {
-                sb.Append("<div class=\"welcome-brand\">");
-                if (HasSiteLogo)
-                    sb.Append("<img class=\"welcome-brand-logo\" src=\"/static/site-logo\" alt=\"\">");
-                sb.Append("<div><div class=\"welcome-brand-name\">").Append(Html(gridName)).Append("</div>");
-                if (tagline.Length > 0)
-                    sb.Append("<div class=\"welcome-tagline\">").Append(Html(tagline)).Append("</div>");
-                sb.Append("</div></div>");
-            }
+            sb.Append("<div class=\"welcome-brand\">");
+            if (HasSiteLogo)
+                sb.Append("<img class=\"welcome-brand-logo\" src=\"/static/site-logo\" alt=\"\">");
+            sb.Append("<div><div class=\"welcome-brand-name\">");
+            // In a browser the name leads to the website; the viewer's login window needs no way out.
+            sb.Append(isViewer ? Html(gridName) : "<a href=\"" + BasePath + "/\">" + Html(gridName) + "</a>").Append("</div>");
+            if (tagline.Length > 0)
+                sb.Append("<div class=\"welcome-tagline\">").Append(Html(tagline)).Append("</div>");
+            sb.Append("</div></div>");
             sb.Append("<div class=\"welcome-topstats\">");
             if (onlineNow > 0)
                 sb.Append("<span>").Append(onlineNow.ToString("N0")).Append(onlineNow == 1 ? " person" : " people").Append(" online</span>");
@@ -2104,15 +2103,19 @@ namespace OpenSim.Server.Handlers.WebInterface
             else if (isViewer)
                 sb.Append("<p>Fill in your name and password below, then choose a place to log in there.</p>");
             sb.Append("<div class=\"welcome-tiles\">");
-            // Places with people first, then places with a photo in the gallery.
+            // The place new residents start from, then places with people, then places with a photo in the gallery.
+            UUID startRegion = GetNewResidentHome()?.RegionID ?? UUID.Zero;
             HashSet<string> withPhoto = new HashSet<string>(EnabledGalleryEntries().Select(e => e.Region ?? string.Empty), StringComparer.OrdinalIgnoreCase);
-            foreach (GridRegion region in regions.OrderByDescending(r => people.TryGetValue(r.RegionID, out int n) ? n : 0)
+            foreach (GridRegion region in regions.OrderByDescending(r => r.RegionID == startRegion)
+                    .ThenByDescending(r => people.TryGetValue(r.RegionID, out int n) ? n : 0)
                     .ThenByDescending(r => withPhoto.Contains(r.RegionName)).ThenBy(r => r.RegionName, StringComparer.OrdinalIgnoreCase).Take(6))
             {
                 sb.Append("<a class=\"welcome-tile\" href=\"").Append(Html(isViewer ? BuildLocationLoginUrl(region.RegionName) : RegionPageUrl(region))).Append("\">")
                   .Append(RegionPicture(region)).Append("<span><strong>").Append(Html(region.RegionName)).Append("</strong>");
                 if (people.TryGetValue(region.RegionID, out int here))
                     sb.Append(here).Append(here == 1 ? " person here" : " people here");
+                else if (region.RegionID == startRegion)
+                    sb.Append("New here? Start here");
                 sb.Append("</span></a>");
             }
             sb.Append("</div>");
@@ -2150,15 +2153,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             if (classifieds.Length > 0)
                 sb.Append("<div class=\"welcome-ads\"><section class=\"welcome-box\">").Append(classifieds).Append("</section></div>");
 
-            if (isViewer)
-            {
-                sb.Append("<div class=\"welcome-footer\">");
-                foreach ((string url, string text) in new[] { ("/", "Our website"), ("/help", "Help"), ("/support", "Support"), ("/gridstatus", "Status") })
-                    sb.Append("<a href=\"").Append(BasePath).Append(url).Append("\" target=\"_blank\">").Append(text).Append("</a>");
-                sb.Append("</div>");
-            }
-
-            WriteAdaptivePage(request, response, gridName, sb.ToString());
+            WriteBarePage(request, response, gridName, sb.ToString());
         }
 
         // Cycles through whatever's in WebSplash/ (see HandleWelcomePhoto) a
@@ -2287,7 +2282,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // everywhere except the odd sliver where body's box didn't
                 // quite reach (found live: "you can only see the edges").
                 // Scoped to just this page, matching the rest of this block.
-                // The shared page-chrome template (WriteAdaptivePage) also
+                // The shared page-chrome template (WriteBarePage) also
                 // wraps this page's content in PageCss's own .card - same
                 // opaque-background-over-negative-z-index problem one level
                 // deeper, found by walking .welcome-bg's actual ancestor
@@ -2316,14 +2311,14 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // earlier centered title-over-photo treatment (redundant
                 // once the grid name lives here instead).
                 ".site-main,.page{padding:0;margin:0 auto;max-width:none;width:100%;}" +
-                ".welcome-topbar,.welcome-main,.welcome-ads,.welcome-footer{max-width:1240px;margin:0 auto;padding:0 24px;}" +
+                ".welcome-topbar,.welcome-main,.welcome-ads{max-width:1240px;margin:0 auto;padding:0 24px;}" +
                 ".welcome-topbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:16px;padding-bottom:12px;}" +
                 ".welcome-brand{display:flex;align-items:center;gap:12px;}" +
                 ".welcome-brand-logo{width:42px;height:42px;flex-shrink:0;display:block;}" +
                 ".welcome-brand-name{font-size:23px;font-weight:800;line-height:1.2;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.7);}" +
                 ".welcome-tagline{font-size:13.5px;color:#e3e6f2;text-shadow:0 1px 4px rgba(0,0,0,.7);}" +
                 ".welcome-topstats{display:flex;gap:18px;font-size:14px;color:#f0eff9;text-shadow:0 1px 4px rgba(0,0,0,.7);}" +
-                ".welcome-main{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:20px;align-items:start;}" +
+                ".welcome-main{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:20px;align-items:start;padding-bottom:24px;}" +
                 ".welcome-places>h2{font-size:22px;margin:4px 0 2px;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.7);}" +
                 ".welcome-places>p{color:#f0eff9;text-shadow:0 1px 4px rgba(0,0,0,.8);}" +
                 ".welcome-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}" +
@@ -2342,8 +2337,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 ".welcome-list time{display:block;color:var(--muted);font-size:13px;}" +
                 ".welcome-join-cta{display:inline-block;background:var(--dawn);color:var(--dawn-ink);font-weight:700;padding:8px 18px;border-radius:40px;font-size:14px;}" +
                 ".welcome-join-cta:hover{filter:brightness(1.08);color:var(--dawn-ink);text-decoration:none;}" +
-                ".welcome-ads{padding-top:20px;}" +
-                ".welcome-footer{display:flex;flex-wrap:wrap;gap:20px;padding-top:18px;padding-bottom:24px;font-size:14px;text-shadow:0 1px 4px rgba(0,0,0,.8);}" +
+                ".welcome-ads{padding-bottom:24px;}.welcome-brand-name a{color:#fff;}" +
                 "@media (max-width:820px){.welcome-main{grid-template-columns:1fr;}}" +
                 "@media (max-width:600px){.welcome-tiles{grid-template-columns:repeat(2,minmax(0,1fr));}.welcome-tile{height:150px;}}" +
                 "</style>";
@@ -2545,7 +2539,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             sb.Append("<h3>I need more help.</h3><p>Contact us through the <a href=\"").Append(BasePath)
               .Append("/support\">Support</a> page.</p>");
 
-            WriteAdaptivePage(request, response, "Help - " + gridName, sb.ToString());
+            WritePage(request, response, "Help - " + gridName, sb.ToString());
         }
 
         // Real, sparse OpenMetaverse.ParcelCategory labels a resident might
@@ -2578,7 +2572,7 @@ namespace OpenSim.Server.Handlers.WebInterface
         // pages on the reference site (no search/filters/pagination here,
         // just tabs+cards, sized for the viewer's small embedded browser
         // panel), not one page in two wrappers. Bare chrome via
-        // WriteAdaptivePage/WriteBarePage since this renders inside that
+        // WritePage/WriteBarePage since this renders inside that
         // panel, same as Help/About/the login splash.
         private void HandleGuide(IOSHttpRequest request, IOSHttpResponse response)
         {
@@ -2642,7 +2636,7 @@ namespace OpenSim.Server.Handlers.WebInterface
               .Append("document.querySelectorAll('.guide-nav-btn').forEach(function(b){b.classList.remove('active');});")
               .Append("el.classList.add('active');return false;}</script>");
 
-            WriteAdaptivePage(request, response, PageTitle("Destination Guide"), sb.ToString());
+            WritePage(request, response, PageTitle("Destination Guide"), sb.ToString());
         }
 
         // Only ever appended for a real viewer panel (see HandleGuide) -
@@ -2962,10 +2956,13 @@ namespace OpenSim.Server.Handlers.WebInterface
         private void HandleDestinations(IOSHttpRequest request, IOSHttpResponse response)
         {
             StringBuilder sb = new StringBuilder();
+            bool isViewer = IsViewerRequest(request, response);
             sb.Append("<h1><i class=\"bi bi-signpost-2 ic-cyan\"></i> Destinations</h1>")
-              .Append("<p class=\"tagline-lead\">Somewhere to go, right now. Choose a place to see more, or teleport straight there from your viewer. ")
-              .Append("<a href=\"").Append(BasePath).Append("/viewers\">No viewer yet?</a></p>");
-            AppendDestinationTabs(sb, IsViewerRequest(request, response));
+              .Append("<p class=\"tagline-lead\">Somewhere to go, right now. Choose a place to see more, or teleport straight there from your viewer.");
+            if (!isViewer)
+                sb.Append(" <a href=\"").Append(BasePath).Append("/viewers\">No viewer yet?</a>");
+            sb.Append("</p>");
+            AppendDestinationTabs(sb, isViewer);
             WritePage(request, response, PageTitle("Destinations"), sb.ToString());
         }
 
@@ -5971,7 +5968,7 @@ namespace OpenSim.Server.Handlers.WebInterface
 
         // [LoginService] SearchURL points here too - a viewer's own Search
         // floater "Web" tab opens this same URL in its small embedded
-        // browser. Chrome is decided per-request (see WriteAdaptivePage/
+        // browser. Chrome is decided per-request (see WritePage/
         // IsViewerRequest) rather than needing a second /websearch route -
         // one canonical URL works for both a normal browser tab and the
         // viewer's embedded panel.
@@ -6056,7 +6053,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                 sb.Append("</div>");
                 sb.Append("</div>");
 
-                WriteAdaptivePage(request, response, PageTitle("Search"), sb.ToString());
+                WritePage(request, response, PageTitle("Search"), sb.ToString());
                 return;
             }
 
@@ -6170,7 +6167,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             else
                 sb.Append(resultsSb);
 
-            WriteAdaptivePage(request, response, PageTitle("Search: ") + Html(query), sb.ToString());
+            WritePage(request, response, PageTitle("Search: ") + Html(query), sb.ToString());
         }
 
         // Debounced autocomplete against /search/suggest, backed by real
@@ -8845,10 +8842,10 @@ namespace OpenSim.Server.Handlers.WebInterface
             // from a viewer's Help menu, ToS from an in-viewer first-login
             // consent flow some viewers show, or any of them from a normal
             // browser tab - so this decides per real request (see
-            // WriteAdaptivePage/IsViewerRequest) rather than hardcoding one
+            // WritePage/IsViewerRequest) rather than hardcoding one
             // slug as always-embedded the way an earlier pass did.
             // The staff list belongs with "who are we".
-            WriteAdaptivePage(request, response, page.Title,
+            WritePage(request, response, page.Title,
                     slug.Equals("about", StringComparison.OrdinalIgnoreCase) ? page.Body + RenderGridTeam() : page.Body);
         }
 
@@ -19150,6 +19147,14 @@ namespace OpenSim.Server.Handlers.WebInterface
         // rather than a marketing page bolted onto a bare admin tool.
         private void WritePage(IOSHttpRequest request, IOSHttpResponse response, string title, string bodyHtml, string homeHero = null)
         {
+            // Inside a viewer every page is only that page: no header, menu or footer.
+            if (IsViewerRequest(request, response))
+            {
+                WriteBarePage(request, response, title, homeHero == null ? bodyHtml
+                        : "<section class=\"hero hero-home\"" + HeroPhotoStyle + "><div class=\"hero-inner\">" + homeHero + "</div></section>" + bodyHtml);
+                return;
+            }
+
             string gridName = GetSetting("GridName", m_gridName);
             WebSession session = GetSession(request);
 
@@ -19493,13 +19498,8 @@ namespace OpenSim.Server.Handlers.WebInterface
         // full site header/nav/hero/footer have no useful navigation
         // target in that small embedded context and just waste space.
         // Shares PageCss so typography/colors still match the rest of the
-        // site. Only ever reached via WriteAdaptivePage's real viewer
-        // detection now - a normal browser tab gets WritePage (full
-        // chrome) instead, so this no longer needs its own "way back" link
-        // (an earlier pass added one here for exactly that case, before
-        // WriteAdaptivePage existed - removed per the user, since it's now
-        // unnecessary clutter every time a real viewer actually renders
-        // this).
+        // site. WritePage uses it for every page a viewer asks for, and the
+        // login page (/welcome) uses it everywhere.
         private void WriteBarePage(IOSHttpRequest request, IOSHttpResponse response, string title, string bodyHtml)
         {
             string html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>" + Html(title) + "</title>"
@@ -20479,7 +20479,7 @@ namespace OpenSim.Server.Handlers.WebInterface
 
         private static readonly string[] ViewerUserAgentNeedles =
         {
-            "Firestorm", "Second Life", "SLViewer", "Kokua", "Cool VL", "Singularity",
+            "SecondLife/", "Firestorm", "Second Life", "SLViewer", "Kokua", "Cool VL", "Singularity",
             "Black Dragon", "Dayturn", "Alchemy"
         };
 
@@ -20582,21 +20582,6 @@ namespace OpenSim.Server.Handlers.WebInterface
         {
             return "secondlife:///app/location_login/" + Uri.EscapeDataString(regionName)
                     + "/" + x + "/" + y + "/" + z;
-        }
-
-        // Picks WriteBarePage for a real viewer request, WritePage for a
-        // normal browser one - the actual "works in both" fix, replacing
-        // the earlier band-aid of always using WriteBarePage plus a small
-        // home link. One canonical URL per page again (no more /websearch
-        // split, no more embedded=1 query flags) since chrome is now
-        // decided per-request from a real signal instead of guessed once
-        // at build time.
-        private void WriteAdaptivePage(IOSHttpRequest request, IOSHttpResponse response, string title, string bodyHtml)
-        {
-            if (IsViewerRequest(request, response))
-                WriteBarePage(request, response, title, bodyHtml);
-            else
-                WritePage(request, response, title, bodyHtml);
         }
 
         // Self-contained (no external fonts/CDNs - this connector has to work

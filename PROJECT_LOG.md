@@ -30829,3 +30829,8 @@ empty-password check (owner OK needed).
 - Checked on the private test copy: 118 addresses without a server error, 10 related tests pass, phone width fits. Not yet
   tried in Firestorm itself.
 - The previous batch (7e439a227f, Build 944) is deployed, live and checked.
+- That version (0654083aed, Build 945) is live and checked. Follow-up: no site menu and no bottom links on `/welcome`,
+  also in a browser, where the grid's name leads to the website. The grid's default region always comes first, marked
+  "New here? Start here"; it could drop off the list when nobody was there.
+- Inside a viewer every page is now only that page: no header, menu or footer. The rule sits in `WritePage`, so new pages
+  follow it. Viewers are also recognised by the "SecondLife/" they all send, not only by name.
