@@ -30841,3 +30841,24 @@ empty-password check (owner OK needed).
   - The home page shows all of them, the login screen the first two (important first, then newest), in the same column as
     the rest of that page; it used to run across the whole window.
   - Stored as JSON in the `Announcements` grid setting. The single announcement from before is carried over.
+- 484d3fc665 (Build 947) is live and checked, and the login screen looks right in Firestorm.
+
+## 2026-12-27 — Search and the destination guide rebuilt
+
+- Search gathers every category into one list and then ranks, sorts and pages it in one place (`GatherSearchHits`). Tabs
+  with counts keep the words; exact titles first, then "starts with", "contains", description; all words must match, in
+  any order. Nothing found: "Did you mean" from place, region and event names.
+- Results are usable: the picture from About Land (`land.SnapshotUUID`, now read by the search queries) or the region's,
+  Teleport to the exact spot, Show on map in a viewer; people, groups and classifieds open the viewer's own windows.
+- Nothing typed yet: destinations, popular places, coming events. Places, events, classifieds and land can be browsed.
+- The viewer can pass its search tab and maturity rating: `SearchURL = ".../search?q=[QUERY]&cat=[CATEGORY]&mat=[MATURITY]"`
+  (example files updated).
+- Trending and suggestions showed residents' names to everybody. Searches that match a resident, or find nothing, are no
+  longer saved, and admins can clear the list.
+- `/guide` (the viewer's Destinations window): pictures, people there now, tabs Popular, Featured (by kind of place),
+  Events and All places, a search box. The grid's default region first; closed regions left out.
+- Both start with General places and say how many are hidden by their rating.
+- Land by size uses the same results as search.
+- Checked on the private test copy (SQLite): every tab, sort, page and rating, names kept out, Clear as admin and as
+  visitor, viewer, browser and phone looks, 118 addresses without a server error, 10 related tests. Not yet tried on
+  MySQL or in Firestorm itself.

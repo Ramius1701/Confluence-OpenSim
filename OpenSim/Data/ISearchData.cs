@@ -48,6 +48,7 @@ namespace OpenSim.Data
         // (resultCount>0) searches are logged.
         void LogSearch(string query, string category, int resultCount);
         List<string> GetTrendingQueries(int count);
+        void ClearSearchLog();
         List<string> GetSuggestions(string prefix, int count);
 
         // /myland self-service source - every parcel a resident owns,

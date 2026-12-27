@@ -747,7 +747,7 @@
     ; Url to search service
     ; SearchURL = "${Const|BaseURL}:${Const|PublicPort}/";
     ; For the WebInterface's own search page:
-    ; SearchURL = "https://your.grid.example/search?q=[QUERY]";
+    ; SearchURL = "https://your.grid.example/search?q=[QUERY]&cat=[CATEGORY]&mat=[MATURITY]";
 
     ; Signs residents in to the WebInterface inside the viewer's own browser (search Web tab,
     ; profiles), the way Second Life does it: login sends this URL and a token, the viewer POSTs

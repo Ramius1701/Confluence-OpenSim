@@ -171,6 +171,10 @@ alongside the existing support-ticket system.
   files a support ticket for an admin to complete (it also touches a
   grid-wide, real-money-affecting allowlist, not just that region's
   own config).
+- Search (`/search`, also the viewer's Search window) — tabs with counts, best match first, sorting, pages, maturity
+  rating, teleport and map links, spelling help; browse places, events, classifieds and land without typing. Admins can
+  clear trending searches; residents' names are never saved in them.
+- Destination guide (`/guide`, the viewer's Destinations window) — popular, featured by kind, events, all places.
 - My Land — per-parcel search / Destination Guide visibility toggles.
 - Inventory backup (IAR).
 - Account changes (password/email), self-service account deletion.

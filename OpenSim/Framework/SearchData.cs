@@ -31,6 +31,8 @@ namespace OpenSim.Framework
         public float LandingX;
         public float LandingY;
         public float LandingZ;
+        // The picture the owner chose in About Land.
+        public UUID SnapshotID;
 
         // Populated by GetParcelsByOwner (the /myland self-service source)
         // and, as a side effect of sharing ReadRecord/ReadEnrichedRecord,

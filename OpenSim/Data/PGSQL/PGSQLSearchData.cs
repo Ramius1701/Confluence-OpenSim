@@ -45,7 +45,7 @@ namespace OpenSim.Data.PGSQL
             using (NpgsqlCommand cmd = new NpgsqlCommand(
                     "SELECT land.\"UUID\", land.\"Name\", land.\"LandFlags\", land.\"SalePrice\", land.\"AuctionID\", land.\"Area\", land.\"Dwell\", " +
                     "land.\"RegionUUID\", regions.\"regionName\", land.\"Description\", land.\"Category\", " +
-                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\" FROM land " +
+                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\", land.\"SnapshotUUID\" FROM land " +
                     "LEFT JOIN regions ON land.\"RegionUUID\" = regions.uuid " +
                     "WHERE (land.\"LandFlags\" & :showdir) <> 0 AND (land.\"Name\" ILIKE :query OR land.\"Description\" ILIKE :query) " +
                     "AND COALESCE(regions.access, 42) <= :maxaccess " +
@@ -78,7 +78,7 @@ namespace OpenSim.Data.PGSQL
             using (NpgsqlCommand cmd = new NpgsqlCommand(
                     "SELECT land.\"UUID\", land.\"Name\", land.\"LandFlags\", land.\"SalePrice\", land.\"AuctionID\", land.\"Area\", land.\"Dwell\", " +
                     "land.\"RegionUUID\", regions.\"regionName\", land.\"Description\", land.\"Category\", " +
-                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\" FROM land " +
+                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\", land.\"SnapshotUUID\" FROM land " +
                     "LEFT JOIN regions ON land.\"RegionUUID\" = regions.uuid " +
                     "WHERE (land.\"LandFlags\" & :showdir) <> 0 AND land.\"Category\" > 0 " +
                     "AND COALESCE(regions.access, 42) <= :maxaccess " +
@@ -111,7 +111,7 @@ namespace OpenSim.Data.PGSQL
 
             string sql = "SELECT land.\"UUID\", land.\"Name\", land.\"LandFlags\", land.\"SalePrice\", land.\"AuctionID\", land.\"Area\", land.\"Dwell\", " +
                     "land.\"RegionUUID\", regions.\"regionName\", land.\"Description\", land.\"Category\", " +
-                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\" FROM land " +
+                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\", land.\"SnapshotUUID\" FROM land " +
                     "LEFT JOIN regions ON land.\"RegionUUID\" = regions.uuid " +
                     "WHERE (land.\"LandFlags\" & :forsale) <> 0 AND (land.\"LandFlags\" & :showdir) <> 0 ";
             if (maxPrice > 0)
@@ -156,6 +156,16 @@ namespace OpenSim.Data.PGSQL
                 cmd.Parameters.AddWithValue(":category", category ?? "all");
                 cmd.Parameters.AddWithValue(":count", resultCount);
                 cmd.Parameters.AddWithValue(":now", (int)Util.UnixTimeSinceEpoch());
+                conn.Open();
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        public void ClearSearchLog()
+        {
+            using (NpgsqlConnection conn = new NpgsqlConnection(m_connectionString))
+            using (NpgsqlCommand cmd = new NpgsqlCommand("DELETE FROM search_log", conn))
+            {
                 conn.Open();
                 cmd.ExecuteNonQuery();
             }
@@ -220,7 +230,7 @@ namespace OpenSim.Data.PGSQL
             using (NpgsqlCommand cmd = new NpgsqlCommand(
                     "SELECT land.\"UUID\", land.\"Name\", land.\"LandFlags\", land.\"SalePrice\", land.\"AuctionID\", land.\"Area\", land.\"Dwell\", " +
                     "land.\"RegionUUID\", regions.\"regionName\", land.\"Description\", land.\"Category\", " +
-                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\" FROM land " +
+                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\", land.\"SnapshotUUID\" FROM land " +
                     "LEFT JOIN regions ON land.\"RegionUUID\" = regions.uuid " +
                     "WHERE land.\"OwnerUUID\" = :ownerid ORDER BY regions.\"regionName\", land.\"Name\"", conn))
             {
@@ -245,7 +255,7 @@ namespace OpenSim.Data.PGSQL
             using (NpgsqlCommand cmd = new NpgsqlCommand(
                     "SELECT land.\"UUID\", land.\"Name\", land.\"LandFlags\", land.\"SalePrice\", land.\"AuctionID\", land.\"Area\", land.\"Dwell\", " +
                     "land.\"RegionUUID\", regions.\"regionName\", land.\"Description\", land.\"Category\", " +
-                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\" FROM land " +
+                    "land.\"UserLocationX\", land.\"UserLocationY\", land.\"UserLocationZ\", land.\"SnapshotUUID\" FROM land " +
                     "LEFT JOIN regions ON land.\"RegionUUID\" = regions.uuid " +
                     "WHERE land.\"RegionUUID\" = :regionid ORDER BY land.\"Name\"", conn))
             {
@@ -293,6 +303,7 @@ namespace OpenSim.Data.PGSQL
             record.LandingX = reader.IsDBNull(11) ? 0f : (float)reader.GetDouble(11);
             record.LandingY = reader.IsDBNull(12) ? 0f : (float)reader.GetDouble(12);
             record.LandingZ = reader.IsDBNull(13) ? 0f : (float)reader.GetDouble(13);
+            record.SnapshotID = !reader.IsDBNull(14) && UUID.TryParse(reader.GetValue(14).ToString(), out UUID snapshot) ? snapshot : UUID.Zero;
             return record;
         }
     }

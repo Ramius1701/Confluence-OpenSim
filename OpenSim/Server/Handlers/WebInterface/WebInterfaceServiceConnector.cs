@@ -971,6 +971,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                     case BasePath + "/auctions/bid":
                         HandleAuctionBidPage(request, response);
                         break;
+                    case BasePath + "/admin/search/clear":
+                        HandleAdminSearchClear(request, response);
+                        break;
                     case BasePath + "/search/suggest":
                         HandleSearchSuggest(request, response);
                         break;
@@ -2578,75 +2581,99 @@ namespace OpenSim.Server.Handlers.WebInterface
         // panel, same as Help/About/the login splash.
         private void HandleGuide(IOSHttpRequest request, IOSHttpResponse response)
         {
-            const int maxAccess = 13; // PG - same safe default HandleSearch uses with no explicit maturity preference.
+            // General, as search does, until somebody asks for all ratings.
+            int maxAccess = request.QueryString.Get("mat") is "7" or "42" ? 42 : 13;
+            bool isViewer = IsViewerRequest(request, response);
             StringBuilder sb = new StringBuilder(GuideCss);
 
-            // guide.php's own body is "height:100vh; overflow:hidden" with
-            // only its inner .viewport scrolling - the header/tabs never
-            // move, and at default floater size nothing needs to scroll at
-            // all. The first cut of this port dropped that: WriteBarePage's
-            // shared .page/.card padding (~150px combined) plus this page's
-            // own header/tabs/grid stacked in normal document flow made the
-            // whole page taller than the floater and left it scrolling from
-            // the very first card - not how the reference behaves. Fixed
-            // by reproducing the same fixed-viewport-height/inner-scroll
-            // split, but only inside the viewer's actual embedded panel
-            // (IsViewerRequest) - forcing height:100vh in a real browser
-            // tab would clip WritePage's own header/footer chrome, which
-            // guide.php never had to account for since it has no site chrome
-            // at all.
-            bool isViewerPanel = IsViewerRequest(request, response);
-            if (isViewerPanel)
+            // In the viewer's window only the cards scroll; in a browser that would cut off the site's own header and footer.
+            if (isViewer)
                 sb.Append(GuideFixedHeightCss);
 
-            sb.Append("<div class=\"guide-header\"><div class=\"guide-brand\"><i class=\"bi bi-compass ic-blue\"></i> Guide</div>")
-              .Append("<div class=\"guide-nav-tabs\">")
-              .Append("<button type=\"button\" class=\"guide-nav-btn active\" id=\"guide-btn-popular\" onclick=\"return guideTab('popular',this)\">Popular</button>")
-              .Append("<button type=\"button\" class=\"guide-nav-btn\" id=\"guide-btn-featured\" onclick=\"return guideTab('featured',this)\">Featured</button>")
-              .Append("<button type=\"button\" class=\"guide-nav-btn\" id=\"guide-btn-discover\" onclick=\"return guideTab('discover',this)\">Discover</button>")
-              .Append("</div></div>");
+            // Only what is open now: a guide shouldn't send anybody to a closed door.
+            List<SearchHit> hits = GatherSearchHits(string.Empty, null);
+            int hidden = hits.Count(hit => hit.Access > maxAccess && hit.Category == "places" && hit.Region != null);
+            hits.RemoveAll(hit => hit.Access > maxAccess);
+            UUID start = GetNewResidentHome()?.RegionID ?? UUID.Zero;
+            List<SearchHit> places = hits.FindAll(hit => hit.Category == "places" && hit.Region != null)
+                    .OrderByDescending(hit => hit.Region.RegionID == start).ThenByDescending(hit => hit.Busy).ThenByDescending(hit => hit.Traffic)
+                    .ThenBy(hit => hit.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            List<SearchHit> featured = places.FindAll(hit => hit.Label.Length > 0);
+            List<SearchHit> events = hits.FindAll(hit => hit.Category == "events");
 
-            sb.Append("<div class=\"guide-viewport\">");
+            (string Key, string Label, List<SearchHit> Hits, string Empty)[] tabs =
+            {
+                ("popular", "Popular", places.Take(12).ToList(), "No place is open right now. Please try again later."),
+                ("featured", "Featured", featured, "Nothing is featured yet. Land owners can choose a category for their place in About Land."),
+                ("events", "Events", SortSearchHits(events, "date").ToList(), "No events are planned at the moment."),
+                ("discover", "All places", places.OrderBy(hit => hit.Title, StringComparer.OrdinalIgnoreCase).ToList(), "No place is open right now. Please try again later.")
+            };
 
-            sb.Append("<div id=\"guide-view-popular\" class=\"guide-view-section active\">");
-            if (m_SearchService == null)
-                sb.Append("<div class=\"guide-empty\">Search is not available.</div>");
-            else
-                AppendGuideDestinationCards(sb, m_SearchService.SearchPlaces(string.Empty, 0, 30, maxAccess), "No popular places found yet.", showTraffic: true);
+            sb.Append("<div class=\"guide-header\"><div class=\"guide-nav-tabs\">");
+            foreach ((string key, string label, _, _) in tabs)
+                sb.Append("<button type=\"button\" class=\"guide-nav-btn").Append(key == "popular" ? " active" : string.Empty).Append("\" onclick=\"guideTab('").Append(key).Append("',this)\">").Append(label).Append("</button>");
+            sb.Append("</div><form method=\"get\" action=\"").Append(BasePath).Append("/search\" class=\"guide-search\"><input type=\"hidden\" name=\"cat\" value=\"places\">")
+              .Append("<input type=\"text\" name=\"q\" minlength=\"3\" placeholder=\"Find a place\" aria-label=\"Find a place\"><button type=\"submit\">Search</button></form></div><div class=\"guide-viewport\">");
+
+            foreach ((string key, _, List<SearchHit> shown, string empty) in tabs)
+            {
+                sb.Append("<div id=\"guide-view-").Append(key).Append(key == "popular" ? "\" class=\"guide-view-section active\">" : "\" class=\"guide-view-section\">");
+                List<string> kinds = shown.Select(hit => hit.Label).Where(label => label.Length > 0).Distinct().OrderBy(label => label).ToList();
+                if (key == "featured" && kinds.Count > 1)
+                {
+                    sb.Append("<div class=\"guide-kinds\"><button type=\"button\" class=\"active\" onclick=\"guideKind('',this)\">All</button>");
+                    foreach (string kind in kinds)
+                        sb.Append("<button type=\"button\" data-kind=\"").Append(Html(kind)).Append("\" onclick=\"guideKind(this.getAttribute('data-kind'),this)\">").Append(Html(kind)).Append("</button>");
+                    sb.Append("</div>");
+                }
+                if (shown.Count == 0)
+                    sb.Append("<div class=\"guide-empty\">").Append(empty).Append("</div>");
+                else
+                {
+                    sb.Append("<div class=\"guide-grid\">");
+                    foreach (SearchHit hit in shown)
+                        AppendGuideCard(sb, hit, isViewer, key != "events" && hit.Region.RegionID == start);
+                    sb.Append("</div>");
+                }
+                sb.Append("</div>");
+            }
+            if (hidden > 0)
+                sb.Append("<p style=\"margin-top:18px\">").Append(hidden).Append(hidden == 1 ? " more place has" : " more places have").Append(" a higher maturity rating. <a href=\"").Append(BasePath).Append("/guide?mat=7\">Show all ratings</a></p>");
             sb.Append("</div>");
 
-            sb.Append("<div id=\"guide-view-featured\" class=\"guide-view-section\">");
-            if (m_SearchService == null)
-                sb.Append("<div class=\"guide-empty\">Search is not available.</div>");
-            else
-                AppendGuideDestinationCards(sb, m_SearchService.GetFeaturedPlaces(30, maxAccess), "No featured places found yet.", showTraffic: false);
-            sb.Append("</div>");
-
-            sb.Append("<div id=\"guide-view-discover\" class=\"guide-view-section\">");
-            AppendGuideDiscoverCards(sb);
-            sb.Append("</div>");
-
-            sb.Append("</div>"); // .guide-viewport
-
-            // Client-side tab switch only, matching guide.php's own script -
-            // no page reload, small-panel feel. Scoped to guide- prefixed
-            // ids/classes so it can't collide with the shared DropdownScript
-            // (not included by WriteBarePage anyway) or any other page.
-            sb.Append("<script>function guideTab(name,el){")
-              .Append("['popular','featured','discover'].forEach(function(n){")
-              .Append("document.getElementById('guide-view-'+n).classList.toggle('active',n===name);});")
-              .Append("document.querySelectorAll('.guide-nav-btn').forEach(function(b){b.classList.remove('active');});")
-              .Append("el.classList.add('active');return false;}</script>");
+            sb.Append("<script>function guidePick(b){b.parentNode.querySelectorAll('button').forEach(function(x){x.classList.toggle('active',x===b);});}")
+              .Append("function guideTab(name,b){guidePick(b);document.querySelectorAll('.guide-view-section').forEach(function(v){v.classList.toggle('active',v.id==='guide-view-'+name);});}")
+              .Append("function guideKind(kind,b){guidePick(b);document.querySelectorAll('#guide-view-featured .guide-card').forEach(function(c){c.style.display=!kind||c.getAttribute('data-kind')===kind?'':'none';});}</script>")
+              .Append(LocalTimeScript);
 
             WritePage(request, response, PageTitle("Destination Guide"), sb.ToString());
         }
 
-        // Only ever appended for a real viewer panel (see HandleGuide) -
-        // reuses body/.site-main/.page/.card, the exact same selectors
-        // PageCss already defines, so these win by document order (this
-        // <style> block ends up later in the document than PageCss's own,
-        // which lives in <head>) without touching PageCss itself or any
-        // other page that shares it.
+        private void AppendGuideCard(StringBuilder sb, SearchHit hit, bool isViewer, bool isStart)
+        {
+            sb.Append("<div class=\"guide-card\" data-kind=\"").Append(Html(hit.Label)).Append("\"><div class=\"guide-card-img\">");
+            if (hit.Picture != UUID.Zero)
+                sb.Append("<img src=\"/CAPS/GetTexture?texture_id=").Append(hit.Picture).Append("&amp;format=jpeg\" alt=\"\" loading=\"lazy\" onerror=\"this.remove()\">");
+            else if (hit.Region != null)
+                sb.Append(RegionPicture(hit.Region));
+            if (hit.Busy > 0 || isStart)
+                sb.Append("<span>").Append(hit.Busy > 0 ? hit.Busy + (hit.Busy == 1 ? " person here now" : " people here now") : "New here? Start here").Append("</span>");
+            sb.Append("</div><div class=\"guide-card-body\"><div class=\"guide-card-title\">").Append(Html(hit.Title)).Append("</div><div class=\"guide-card-sub\">").Append(hit.Meta);
+            if (hit.RegionName.Length > 0 && !hit.RegionName.Equals(hit.Title, StringComparison.OrdinalIgnoreCase))
+                sb.Append(hit.Meta.Length > 0 ? " &middot; " : string.Empty).Append(Html(hit.RegionName));
+            sb.Append("</div>");
+            if (!string.IsNullOrWhiteSpace(hit.Text))
+                sb.Append("<div class=\"guide-card-desc\">").Append(Html(TruncateText(hit.Text, 160))).Append("</div>");
+            if (hit.Region != null)
+            {
+                sb.Append("<div class=\"guide-card-foot\"><a href=\"").Append(Html(TeleportUrl(hit, isViewer))).Append("\" class=\"guide-btn-tp\">Teleport</a>");
+                if (isViewer)
+                    sb.Append("<a href=\"").Append(Html(MapUrl(hit))).Append("\">Map</a>");
+                sb.Append("</div>");
+            }
+            sb.Append("</div></div>");
+        }
+
         private const string GuideFixedHeightCss =
                 "<style>" +
                 "html,body{height:100%;}" +
@@ -2668,136 +2695,30 @@ namespace OpenSim.Server.Handlers.WebInterface
         // theme.
         private const string GuideCss =
                 "<style>" +
-                ".guide-header{display:flex;justify-content:space-between;align-items:center;" +
-                "flex-wrap:wrap;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);}" +
-                ".guide-brand{font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px;}" +
-                ".guide-nav-tabs{display:flex;background:var(--input-bg);padding:2px;border-radius:6px;gap:2px;}" +
-                ".guide-nav-btn{background:transparent;border:none;color:var(--muted);padding:4px 10px;" +
-                "border-radius:4px;cursor:pointer;font-size:11px;" +
-                "font-family:inherit;}" +
-                ".guide-nav-btn.active{background:var(--dawn);color:var(--dawn-ink);font-weight:600;}" +
-                ".guide-view-section{display:none;}" +
-                ".guide-view-section.active{display:block;}" +
-                ".guide-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;}" +
-                ".guide-card{background:var(--card-bg);border:1px solid var(--border);border-radius:6px;" +
-                "overflow:hidden;display:flex;flex-direction:column;transition:transform .1s,border-color .1s;}" +
-                ".guide-card:hover{border-color:var(--accent);transform:translateY(-1px);}" +
-                ".guide-card-img{height:85px;display:flex;align-items:center;justify-content:center;" +
-                "background-size:cover;background-position:center;font-weight:700;font-size:24px;" +
-                "text-shadow:0 2px 4px rgba(0,0,0,.5);}" +
-                ".guide-card-body{padding:8px;flex:1;display:flex;flex-direction:column;}" +
-                ".guide-card-title{font-weight:600;font-size:12px;margin-bottom:2px;white-space:nowrap;" +
-                "overflow:hidden;text-overflow:ellipsis;color:var(--text);}" +
-                ".guide-card-sub{font-size:10px;color:var(--muted);margin-bottom:6px;}" +
-                ".guide-meta-row{display:flex;align-items:center;gap:8px;margin-bottom:8px;}" +
-                ".guide-badge{background:var(--input-bg);color:var(--muted);padding:2px 5px;border-radius:3px;font-size:10px;}" +
-                ".guide-traffic{font-size:10px;color:var(--muted);display:flex;align-items:center;gap:3px;}" +
-                ".guide-card-desc{font-size:11px;color:var(--muted);margin-bottom:8px;height:2.4em;overflow:hidden;" +
-                "line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}" +
-                ".guide-btn-tp{margin-top:auto;display:block;text-align:center;background:var(--input-bg);" +
-                "color:var(--text);text-decoration:none;padding:5px;border-radius:4px;font-size:11px;" +
-                "border:1px solid var(--border);}" +
-                ".guide-btn-tp:hover{background:var(--dawn);color:var(--dawn-ink);border-color:var(--accent);text-decoration:none;}" +
-                ".guide-empty{text-align:center;color:var(--muted);padding:40px;font-style:italic;}" +
+                ".guide-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;}" +
+                ".guide-nav-tabs{display:flex;flex-wrap:wrap;background:var(--input-bg);padding:3px;border-radius:40px;gap:2px;}" +
+                ".guide-nav-btn{background:transparent;border:none;color:var(--muted);padding:7px 16px;margin:0;border-radius:40px;cursor:pointer;font-size:15px;font-weight:600;font-family:inherit;}" +
+                ".guide-nav-btn.active{background:var(--dawn);color:var(--dawn-ink);}" +
+                ".guide-search{display:flex;gap:8px;margin:0;}.guide-search input[type=text]{margin:0;width:190px;padding:7px 14px;font-size:15px;border-radius:40px;}" +
+                ".guide-search button{margin:0;padding:7px 16px;font-size:15px;}" +
+                ".guide-view-section{display:none;}.guide-view-section.active{display:block;}" +
+                ".guide-kinds{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px;}" +
+                ".guide-kinds button{margin:0;padding:5px 13px;font-size:14px;font-weight:600;background:transparent;color:var(--muted);border:1px solid var(--border);border-radius:40px;}" +
+                ".guide-kinds button.active{color:var(--text);border-color:var(--dawn);}" +
+                ".guide-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:14px;}" +
+                ".guide-card{background:var(--input-bg);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;}" +
+                ".guide-card-img{position:relative;height:135px;background:linear-gradient(150deg,#2a1b57,#6d4152);}" +
+                ".guide-card-img img{display:block;width:100%;height:100%;object-fit:cover;}" +
+                ".guide-card-img span{position:absolute;left:10px;bottom:10px;background:rgba(7,11,31,.85);color:#fff;font-size:13px;font-weight:600;padding:2px 10px;border-radius:40px;}" +
+                ".guide-card-body{padding:12px 14px 14px;flex:1;display:flex;flex-direction:column;}" +
+                ".guide-card-title{font-weight:700;font-size:16px;line-height:1.3;color:var(--text);overflow-wrap:anywhere;}" +
+                ".guide-card-sub{font-size:13.5px;color:var(--muted);}" +
+                ".guide-card-desc{font-size:14px;line-height:1.45;margin-top:6px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;}" +
+                ".guide-card-foot{display:flex;align-items:center;gap:16px;margin-top:auto;padding-top:12px;font-size:14.5px;font-weight:600;}" +
+                ".guide-btn-tp{background:var(--dawn);color:var(--dawn-ink);padding:5px 16px;border-radius:40px;}" +
+                ".guide-btn-tp:hover{filter:brightness(1.08);color:var(--dawn-ink);text-decoration:none;}" +
+                ".guide-empty{color:var(--muted);padding:40px 0;}" +
                 "</style>";
-
-        // Same hue formula guide.php uses (a stable per-name color so the
-        // same place always gets the same card-img tint), but a hand-rolled
-        // stable hash instead of C#'s string.GetHashCode() - .NET randomizes
-        // string hash codes per process by default, which would make every
-        // place's color reshuffle on every region restart.
-        private static int StableHueFor(string name)
-        {
-            unchecked
-            {
-                int hash = 23;
-                foreach (char c in name)
-                    hash = hash * 31 + c;
-                return Math.Abs(hash) % 360;
-            }
-        }
-
-        private void AppendGuideDestinationCards(StringBuilder sb, List<LandSearchRecord> places, string emptyMessage, bool showTraffic)
-        {
-            if (places == null || places.Count == 0)
-            {
-                sb.Append("<div class=\"guide-empty\">").Append(Html(emptyMessage)).Append("</div>");
-                return;
-            }
-
-            sb.Append("<div class=\"guide-grid\">");
-            foreach (LandSearchRecord place in places)
-            {
-                string categoryLabel = ParcelCategories.TryGetValue(place.Category, out string label) ? label : "General";
-                bool hasLanding = place.LandingX != 0f || place.LandingY != 0f;
-                float tpX = hasLanding ? place.LandingX : 128f;
-                float tpY = hasLanding ? place.LandingY : 128f;
-                float tpZ = hasLanding ? place.LandingZ : 25f;
-                string tp = "secondlife:///app/teleport/" + Uri.EscapeDataString(place.RegionName ?? string.Empty)
-                        + "/" + (int)tpX + "/" + (int)tpY + "/" + (int)tpZ;
-                int hue = StableHueFor(place.RegionName ?? place.Name ?? string.Empty);
-                string initial = string.IsNullOrEmpty(place.Name) ? "?" : place.Name.Substring(0, 1);
-
-                sb.Append("<div class=\"guide-card\">")
-                  .Append("<div class=\"guide-card-img\" style=\"background-color:hsl(").Append(hue)
-                  .Append(",30%,25%);color:hsl(").Append(hue).Append(",80%,70%);\">")
-                  .Append(Html(initial)).Append("</div>")
-                  .Append("<div class=\"guide-card-body\">")
-                  .Append("<div class=\"guide-card-title\">").Append(Html(place.Name)).Append("</div>")
-                  .Append("<div class=\"guide-card-sub\">").Append(Html(place.RegionName)).Append("</div>")
-                  .Append("<div class=\"guide-meta-row\"><span class=\"guide-badge\">").Append(Html(categoryLabel)).Append("</span>");
-                if (showTraffic && place.Dwell > 0)
-                {
-                    sb.Append("<span class=\"guide-traffic\">&#9679; Traffic: ").Append(((int)place.Dwell).ToString("N0")).Append("</span>");
-                }
-                sb.Append("</div>");
-                if (!string.IsNullOrEmpty(place.Description))
-                {
-                    string description = place.Description.Length > 90 ? place.Description.Substring(0, 90) + "..." : place.Description;
-                    sb.Append("<div class=\"guide-card-desc\">").Append(Html(description)).Append("</div>");
-                }
-                sb.Append("<a href=\"").Append(Html(tp)).Append("\" class=\"guide-btn-tp\">Teleport</a>")
-                  .Append("</div></div>");
-            }
-            sb.Append("</div>");
-        }
-
-        private void AppendGuideDiscoverCards(StringBuilder sb)
-        {
-            if (m_GridService == null)
-            {
-                sb.Append("<div class=\"guide-empty\">Grid service is not available.</div>");
-                return;
-            }
-
-            List<GridRegion> regions = m_GridService.GetRegionRange(UUID.Zero, 0, 2000000, 0, 2000000);
-            regions.Sort((a, b) => string.Compare(a.RegionName, b.RegionName, StringComparison.OrdinalIgnoreCase));
-            if (regions.Count == 0)
-            {
-                sb.Append("<div class=\"guide-empty\">No online regions found.</div>");
-                return;
-            }
-
-            sb.Append("<div class=\"guide-grid\">");
-            foreach (GridRegion region in regions.Take(50))
-            {
-                string tp = "secondlife:///app/teleport/" + Uri.EscapeDataString(region.RegionName) + "/128/128/25";
-                int hue = StableHueFor(region.RegionName);
-                string initial = string.IsNullOrEmpty(region.RegionName) ? "?" : region.RegionName.Substring(0, 1);
-
-                sb.Append("<div class=\"guide-card\">")
-                  .Append("<div class=\"guide-card-img\" style=\"background-color:hsl(").Append(hue)
-                  .Append(",30%,25%);color:hsl(").Append(hue).Append(",80%,70%);\">")
-                  .Append(Html(initial)).Append("</div>")
-                  .Append("<div class=\"guide-card-body\">")
-                  .Append("<div class=\"guide-card-title\">").Append(Html(region.RegionName)).Append("</div>")
-                  .Append("<div class=\"guide-card-sub\">Online Region</div>")
-                  .Append("<div class=\"guide-meta-row\"><span class=\"guide-badge\">Online</span></div>")
-                  .Append("<a href=\"").Append(Html(tp)).Append("\" class=\"guide-btn-tp\">Teleport</a>")
-                  .Append("</div></div>");
-            }
-            sb.Append("</div>");
-        }
 
         // Popular/Featured/Discover browse-with-teleport tabs for the
         // human-facing /destinations page (see HandleDestinations below) -
@@ -2916,6 +2837,15 @@ namespace OpenSim.Server.Handlers.WebInterface
         }
 
         private static string RegionPageUrl(GridRegion region) => BasePath + "/region?id=" + region.RegionID;
+
+        private static string SpotOf(SearchHit hit) =>
+                "/" + (int)hit.Position.X + "/" + (int)hit.Position.Y + "/" + (int)hit.Position.Z;
+
+        private string TeleportUrl(SearchHit hit, bool isViewer) => isViewer
+                ? "secondlife:///app/teleport/" + Uri.EscapeDataString(hit.Region.RegionName) + SpotOf(hit)
+                : BuildHopUrl(hit.Region.RegionName) + SpotOf(hit);
+
+        private static string MapUrl(SearchHit hit) => "secondlife:///app/worldmap/" + Uri.EscapeDataString(hit.Region.RegionName) + SpotOf(hit);
 
         private string TeleportUrl(string regionName, bool isViewer) => isViewer
                 ? "secondlife:///app/teleport/" + Uri.EscapeDataString(regionName) + "/128/128/25"
@@ -5990,218 +5920,500 @@ namespace OpenSim.Server.Handlers.WebInterface
         // deliberately excluded - neither Confluence nor WhiteCore-Dev
         // (checked before building this) has any real in-world object/
         // content indexing anywhere to query.
-        private static readonly Dictionary<string, string> SearchCategories = new Dictionary<string, string>
+        // In the order of the tabs, with the names Second Life uses.
+        private static readonly (string Key, string Label, (string Key, string Label)[] Sorts)[] SearchCategories =
         {
-            { "people", "People" },
-            { "places", "Places" },
-            { "events", "Events" },
-            { "classifieds", "Classifieds" },
-            { "groups", "Groups" },
-            { "picks", "Picks" }
+            ("all", "Everything", new[] { ("match", "Best match"), ("busy", "Busiest"), ("name", "Name") }),
+            ("destinations", "Destinations", new[] { ("match", "Best match"), ("busy", "Busiest"), ("name", "Name") }),
+            ("places", "Places", new[] { ("match", "Best match"), ("busy", "Busiest"), ("name", "Name") }),
+            ("events", "Events", new[] { ("match", "Best match"), ("date", "Soonest"), ("name", "Name") }),
+            ("groups", "Groups", new[] { ("match", "Best match"), ("busy", "Most members"), ("name", "Name") }),
+            ("people", "People", new[] { ("match", "Best match"), ("name", "Name") }),
+            ("classifieds", "Classifieds", new[] { ("match", "Best match"), ("date", "Newest"), ("name", "Name") }),
+            ("picks", "Picks", new[] { ("match", "Best match"), ("name", "Name") }),
+            ("land", "Land for sale", new[] { ("match", "Best match"), ("price", "Lowest price"), ("size", "Largest"), ("name", "Name") }),
         };
 
-        // [LoginService] SearchURL points here too - a viewer's own Search
-        // floater "Web" tab opens this same URL in its small embedded
-        // browser. Chrome is decided per-request (see WritePage/
-        // IsViewerRequest) rather than needing a second /websearch route -
-        // one canonical URL works for both a normal browser tab and the
-        // viewer's embedded panel.
+        private const int SearchPageSize = 20;
+        private const int SearchMostPerCategory = 200;
+
+        private sealed class SearchHit
+        {
+            public string Category;
+            public string Title = string.Empty;
+            public string Text = string.Empty;
+            public string RegionName = string.Empty;
+            public GridRegion Region;
+            public Vector3 Position = new Vector3(128f, 128f, 25f);
+            public UUID Id;
+            public UUID Picture;
+            public string Meta = string.Empty; // HTML
+            public string Url;
+            public int Access;                 // maturity of its region, 0 when not known
+            public int Busy;                   // people there now, or a group's members
+            public float Traffic;
+            public DateTime Date;
+            public int Price;
+            public int Area;
+            public int Rank;
+            public string Label = string.Empty; // the kind of place its owner chose
+        }
+
+        private static readonly string SearchCss = "<style>" +
+                ".hero-search-wrap{text-align:left;padding:0;}.hero-search{justify-content:flex-start;}" +
+                ".search-tabs{display:flex;flex-wrap:wrap;gap:4px 18px;border-bottom:1px solid var(--border);margin:0 0 20px;}" +
+                ".search-tabs a{padding:8px 0;color:var(--muted);font-weight:600;font-size:15px;border-bottom:3px solid transparent;}" +
+                ".search-tabs a.active{color:var(--text);border-bottom-color:var(--dawn);}.search-tabs a:hover{text-decoration:none;color:var(--text);}" +
+                ".search-tabs span{font-weight:400;opacity:.8;}" +
+                ".search-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin:0 0 14px;}.search-head p{margin:0;}" +
+                ".search-head select{width:auto;margin:0;}" +
+                ".hit{display:flex;gap:18px;background:var(--input-bg);border-radius:12px;padding:14px;margin:0 0 12px;}" +
+                ".hit-pic{flex:0 0 168px;height:112px;border-radius:9px;overflow:hidden;background:linear-gradient(150deg,#2a1b57,#6d4152);}" +
+                ".hit-pic img{width:100%;height:100%;object-fit:cover;display:block;}" +
+                ".hit-pic.round{flex-basis:64px;height:64px;border-radius:50%;}" +
+                ".hit-body{flex:1;min-width:0;overflow-wrap:anywhere;}.hit h3{margin:0 0 2px;font-size:18px;}" +
+                ".hit p{margin:4px 0 0;font-size:15px;}.hit-links{display:flex;flex-wrap:wrap;gap:18px;margin-top:8px;font-size:15px;font-weight:600;}" +
+                ".hit-links span{color:var(--muted);font-weight:400;}" +
+                ".search-section{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:26px;}.search-section h2{margin:0 0 10px;}" +
+                ".search-pages{display:flex;gap:18px;align-items:center;margin-top:18px;}" +
+                ".trending{justify-content:flex-start;}.trending form{margin:0;}.trending button{padding:5px 14px;font-size:14px;margin:0;}" +
+                "@media (max-width:600px){.hit{flex-direction:column;}.hit-pic{flex-basis:150px;width:100%;}.hit-pic.round{width:64px;}}" +
+                "</style>";
+
+        // [LoginService] SearchURL points here too: the viewer's Search window opens this page. It can fill in
+        // [CATEGORY] and [MATURITY], so "cat" also takes the viewer's "search/people" and "mat" its 13, 21 or 42.
         private void HandleSearch(IOSHttpRequest request, IOSHttpResponse response)
         {
-            string selfPath = BasePath + "/search";
-            WebSession session = GetSession(request);
             string query = (request.QueryString.Get("q") ?? string.Empty).Trim();
+            if (query.Length > 100)
+                query = query.Substring(0, 100);
             string category = request.QueryString.Get("cat") ?? "all";
-            if (category != "all" && !SearchCategories.ContainsKey(category))
+            category = category.Substring(category.LastIndexOf('/') + 1);
+            if (!SearchCategories.Any(c => c.Key == category))
                 category = "all";
-            // Real per-region maturity ceiling (see ISearchData.SearchPlaces)
-            // - only Places is actually filterable by it today: parcels,
-            // people, events, classifieds and groups carry no maturity data
-            // of their own anywhere in this codebase (confirmed before
-            // building this - Events/People/Classifieds have no rating
-            // field at all, and Classifieds' protocol-level Flags byte is
-            // always written the same fixed value by this connector's own
-            // creation form, so it carries no real per-item signal either).
-            string mat = request.QueryString.Get("mat") ?? "1";
+            (string Key, string Label, (string Key, string Label)[] Sorts) current = SearchCategories.First(c => c.Key == category);
+            string sort = request.QueryString.Get("sort") ?? "match";
+            if (!current.Sorts.Any(option => option.Key == sort))
+                sort = "match";
+            string mat = request.QueryString.Get("mat") switch { "7" or "42" => "7", "3" or "21" => "3", _ => "1" };
             int maxAccess = mat == "7" ? 42 : mat == "3" ? 21 : 13;
-            string gridName = GetSetting("GridName", m_gridName);
+            int.TryParse(request.QueryString.Get("page"), out int page);
+            bool isViewer = IsViewerRequest(request, response);
+            WebSession session = GetSession(request);
+            bool searching = query.Length >= 3;
 
-            StringBuilder sb = new StringBuilder();
-            sb.Append("<h1>").Append(Html(gridName)).Append("</h1>");
+            string Link(string cat, string order = "match", int number = 1, string rating = null) => Html(BasePath + "/search?q=" + Uri.EscapeDataString(query)
+                    + "&cat=" + cat + "&mat=" + (rating ?? mat) + (order == "match" ? string.Empty : "&sort=" + order) + (number > 1 ? "&page=" + number : string.Empty));
 
-            sb.Append("<div class=\"subnav\"><a class=\"active\" href=\"").Append(selfPath).Append("\">Search</a>")
-              .Append("<a href=\"").Append(BasePath).Append("/landsearch\">Land for Sale</a></div>");
+            StringBuilder sb = new StringBuilder(SearchCss);
+            sb.Append("<h1>Search</h1><div class=\"hero-search-wrap\"><form method=\"get\" action=\"").Append(BasePath).Append("/search\" class=\"hero-search\" id=\"searchForm\">")
+              .Append("<div class=\"search-input\">").Append(Icon("search")).Append("<input type=\"text\" name=\"q\" value=\"").Append(Html(query))
+              .Append("\" placeholder=\"What are you looking for?\" aria-label=\"What are you looking for?\" maxlength=\"100\"></div>")
+              .Append("<input type=\"hidden\" name=\"cat\" value=\"").Append(category).Append("\"><select name=\"mat\" aria-label=\"Maturity rating\" onchange=\"this.form.submit()\">");
+            foreach ((string value, string label) in new[] { ("1", "General"), ("3", "General and Moderate"), ("7", "General, Moderate and Adult") })
+                sb.Append("<option value=\"").Append(value).Append(value == mat ? "\" selected>" : "\">").Append(label).Append("</option>");
+            sb.Append("</select><button class=\"btn\" type=\"submit\">Search</button></form>").Append(SearchAutocompleteScript).Append("</div>");
 
-            sb.Append("<div class=\"hero-search-wrap\">");
-            sb.Append("<div class=\"tagline\">Search People, Places, Events, Classifieds, Groups &amp; Picks</div>");
+            if (query.Length > 0 && !searching)
+                sb.Append("<p class=\"error\">Enter at least 3 characters to search.</p>");
 
-            sb.Append("<form method=\"get\" action=\"").Append(selfPath).Append("\" class=\"hero-search\">");
-            sb.Append("<div class=\"search-input\">").Append(Icon("search"))
-              .Append("<input type=\"text\" name=\"q\" value=\"").Append(Html(query))
-              .Append("\" placeholder=\"Search people, places, events, classifieds, groups, picks\" minlength=\"3\"></div>");
-            sb.Append("<input type=\"hidden\" name=\"cat\" value=\"").Append(category).Append("\">");
-            sb.Append("<select name=\"mat\" title=\"Maturity\">")
-              .Append("<option value=\"1\"").Append(mat == "1" ? " selected" : "").Append(">PG</option>")
-              .Append("<option value=\"3\"").Append(mat == "3" ? " selected" : "").Append(">Mature</option>")
-              .Append("<option value=\"7\"").Append(mat == "7" ? " selected" : "").Append(">Adult</option>")
-              .Append("</select>");
-            sb.Append("<button class=\"btn\" type=\"submit\">").Append(Icon("search")).Append("Search</button></form>");
-            sb.Append(SearchAutocompleteScript);
+            // Every category at once: the tabs show how many each one has.
+            List<SearchHit> found = GatherSearchHits(searching ? query : string.Empty, session);
+            int hidden = found.Count(hit => hit.Access > maxAccess && (category == "all" ? hit.Category != "destinations" : hit.Category == category));
+            List<SearchHit> hits = found.Where(hit => hit.Access <= maxAccess).ToList();
 
-            sb.Append("<div class=\"chips\">");
-            foreach (KeyValuePair<string, string> kv in SearchCategories)
+            sb.Append("<nav class=\"search-tabs\" aria-label=\"What to search\">");
+            foreach ((string key, string label, _) in SearchCategories)
             {
-                sb.Append("<button class=\"chip\" type=\"button\" onclick=\"")
-                  .Append("var f=document.querySelector('.hero-search');f.querySelector('[name=cat]').value='").Append(kv.Key)
-                  .Append("';if(f.querySelector('[name=q]').value)f.submit();else f.querySelector('[name=q]').focus();\">")
-                  .Append(Icon(CategoryIcon(kv.Key))).Append(Html(kv.Value)).Append("</button>");
+                int count = hits.Count(hit => key == "all" ? hit.Category != "destinations" : hit.Category == key);
+                sb.Append("<a href=\"").Append(Link(key)).Append(key == category ? "\" class=\"active\" aria-current=\"page\">" : "\">").Append(label);
+                if (searching)
+                    sb.Append(" <span>").Append(count).Append("</span>");
+                sb.Append("</a>");
             }
-            sb.Append("</div>");
+            sb.Append("</nav>");
 
-            if (query.Length < 3)
+            List<SearchHit> shown = SortSearchHits(hits.Where(hit => category == "all" ? hit.Category != "destinations" : hit.Category == category), sort).ToList();
+            if (searching)
             {
-                if (query.Length > 0)
-                    sb.Append("<p class=\"error\">Enter at least 3 characters to search.</p>");
+                // Names of residents and failed attempts stay out of what other visitors see as trending or suggested.
+                if (page <= 1 && shown.Count > 0 && category != "people" && !found.Any(hit => hit.Category == "people"))
+                    m_SearchService?.LogSearch(query, category, shown.Count);
 
-                if (m_SearchService != null)
+                sb.Append("<div class=\"search-head\"><p>").Append(shown.Count).Append(shown.Count == 1 ? " result" : " results").Append(" for &ldquo;").Append(Html(query)).Append("&rdquo;</p>");
+                AppendSearchSort(sb, current.Sorts, sort);
+                sb.Append("</div>");
+                if (shown.Count == 0)
                 {
-                    List<string> trending = m_SearchService.GetTrendingQueries(8);
-                    if (trending.Count > 0)
+                    sb.Append("<p>Nothing found").Append(category == "all" ? string.Empty : " in " + current.Label).Append(". Try another word");
+                    if (category != "all" && hits.Count > 0)
+                        sb.Append(", or <a href=\"").Append(Link("all")).Append("\">look in everything</a>");
+                    sb.Append(".</p>");
+                    List<string> close = SuggestSpelling(query, maxAccess);
+                    if (hits.Count == 0 && close.Count > 0)
                     {
-                        sb.Append("<div class=\"trending\"><span class=\"trending-label\">").Append(Icon("trend")).Append("Trending</span>");
-                        foreach (string t in trending)
-                            sb.Append("<a class=\"chip\" href=\"").Append(selfPath).Append("?q=").Append(Uri.EscapeDataString(t)).Append("\">").Append(Html(t)).Append("</a>");
+                        sb.Append("<p>Did you mean ").Append(string.Join(" or ", close.Select(name => "<a href=\"" + Html(BasePath + "/search?q=" + Uri.EscapeDataString(name) + "&mat=" + mat) + "\">" + Html(name) + "</a>"))).Append("?</p>");
+                    }
+                }
+            }
+            else if (category == "all")
+            {
+                AppendTrendingSearches(sb, session);
+            }
+
+            if (category == "all")
+            {
+                // A few of each, busiest and soonest first when nothing is typed yet.
+                foreach ((string key, string label, _) in SearchCategories)
+                {
+                    if (key == "all" || (searching ? key == "destinations" : key is "classifieds" or "picks" or "land"))
+                        continue;
+                    List<SearchHit> part = (searching ? shown.Where(hit => hit.Category == key) : SortSearchHits(hits.Where(hit => hit.Category == key), "match")).ToList();
+                    if (part.Count == 0)
+                        continue;
+                    string heading = searching ? label : key == "places" ? "Popular places" : key == "events" ? "Coming events" : label;
+                    sb.Append("<div class=\"search-section\"><h2>").Append(heading).Append("</h2>");
+                    if (part.Count > 4)
+                        sb.Append("<a href=\"").Append(Link(key, SearchCategories.First(c => c.Key == key).Sorts.Any(option => option.Key == sort) ? sort : "match")).Append("\">See all ").Append(part.Count).Append("</a>");
+                    sb.Append("</div>");
+                    foreach (SearchHit hit in part.Take(4))
+                        AppendSearchHit(sb, hit, isViewer);
+                }
+            }
+            else
+            {
+                if (!searching)
+                {
+                    if (category is "people" or "groups")
+                        sb.Append("<p>Type a name to look for ").Append(category == "people" ? "somebody" : "a group").Append(".</p>");
+                    else if (shown.Count == 0)
+                        sb.Append("<p>There is nothing here yet.</p>");
+                    else
+                    {
+                        sb.Append("<div class=\"search-head\"><p>").Append(shown.Count).Append(shown.Count == 1 ? " result" : " results").Append("</p>");
+                        AppendSearchSort(sb, current.Sorts, sort);
                         sb.Append("</div>");
                     }
                 }
+                if (category == "land")
+                    sb.Append("<p><a href=\"").Append(BasePath).Append("/landsearch\">Browse land by size</a></p>");
 
-                sb.Append("<div class=\"stat-strip\">");
-                if (m_UserAccountService != null)
-                    AppendSearchStat(sb, "person", GetCachedTotalAccountCount(), "residents");
-                if (m_GridService != null)
-                    AppendSearchStat(sb, "globe", m_GridService.GetRegionRange(UUID.Zero, 0, 2000000, 0, 2000000).Count, "regions");
-                if (m_EventsService != null)
-                    AppendSearchStat(sb, "calendar", m_EventsService.GetUpcoming(0, 10000).Count, "upcoming events");
-                if (m_UserProfilesService != null)
-                    AppendSearchStat(sb, "tag", m_UserProfilesService.GetRecentClassifieds(10000).Count, "classifieds");
-                sb.Append("</div>");
-                sb.Append("</div>");
+                int pages = Math.Max(1, (shown.Count + SearchPageSize - 1) / SearchPageSize);
+                page = Math.Clamp(page, 1, pages);
+                foreach (SearchHit hit in shown.Skip((page - 1) * SearchPageSize).Take(SearchPageSize))
+                    AppendSearchHit(sb, hit, isViewer);
+                if (pages > 1)
+                {
+                    sb.Append("<nav class=\"search-pages\" aria-label=\"Pages\">");
+                    if (page > 1)
+                        sb.Append("<a href=\"").Append(Link(category, sort, page - 1)).Append("\">Previous</a>");
+                    sb.Append("<span>Page ").Append(page).Append(" of ").Append(pages).Append("</span>");
+                    if (page < pages)
+                        sb.Append("<a href=\"").Append(Link(category, sort, page + 1)).Append("\">Next</a>");
+                    sb.Append("</nav>");
+                }
+            }
 
-                WritePage(request, response, PageTitle("Search"), sb.ToString());
+            if (hidden > 0)
+                sb.Append("<p class=\"news-meta\">").Append(hidden).Append(hidden == 1 ? " more result has" : " more results have").Append(" a higher maturity rating. <a href=\"")
+                  .Append(Link(category, sort, 1, "7")).Append("\">Show all ratings</a></p>");
+
+            WritePage(request, response, PageTitle(searching ? "Search: " + query : "Search"), sb.Append(LocalTimeScript).ToString());
+        }
+
+        private static void AppendSearchSort(StringBuilder sb, (string Key, string Label)[] sorts, string sort)
+        {
+            sb.Append("<label>Sort by <select name=\"sort\" form=\"searchForm\" onchange=\"this.form.submit()\">");
+            foreach ((string key, string label) in sorts)
+                sb.Append("<option value=\"").Append(key).Append(key == sort ? "\" selected>" : "\">").Append(label).Append("</option>");
+            sb.Append("</select></label>");
+        }
+
+        private void AppendTrendingSearches(StringBuilder sb, WebSession session)
+        {
+            List<string> trending = m_SearchService?.GetTrendingQueries(8) ?? new List<string>();
+            if (trending.Count == 0)
+                return;
+
+            sb.Append("<div class=\"trending\"><span class=\"trending-label\">Trending</span>");
+            foreach (string term in trending)
+                sb.Append("<a class=\"chip\" href=\"").Append(BasePath).Append("/search?q=").Append(Html(Uri.EscapeDataString(term))).Append("\">").Append(Html(term)).Append("</a>");
+            if (session != null && session.IsAdmin)
+                sb.Append("<form method=\"post\" action=\"").Append(BasePath).Append("/admin/search/clear\" onsubmit=\"return confirm('Clear all trending searches?')\"><button type=\"submit\">Clear</button></form>");
+            sb.Append("</div>");
+        }
+
+        private void HandleAdminSearchClear(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            WebSession session = GetSession(request);
+            if (session == null || !session.IsAdmin || m_SearchService == null || request.HttpMethod != "POST")
+            {
+                response.StatusCode = (int)HttpStatusCode.Forbidden;
                 return;
             }
+            m_SearchService.ClearSearchLog();
+            response.Redirect(BasePath + "/search", HttpStatusCode.Redirect);
+        }
 
-            sb.Append("</div>");
-
-            int perCategory = category == "all" ? 8 : 40;
-            int totalResults = 0;
-            StringBuilder resultsSb = new StringBuilder();
-
-            if ((category == "all" || category == "people") && m_UserAccountService != null)
+        private static IEnumerable<SearchHit> SortSearchHits(IEnumerable<SearchHit> hits, string sort)
+        {
+            IOrderedEnumerable<SearchHit> sorted = sort switch
             {
-                List<UserAccount> people = m_UserAccountService.GetUserAccounts(UUID.Zero, query);
-                people.RemoveAll(p => p.UserLevel < 0);
-                if (people.Count > 0)
-                {
-                    totalResults += people.Count;
-                    resultsSb.Append("<h2>People</h2>");
-                    foreach (UserAccount p in people.GetRange(0, Math.Min(perCategory, people.Count)))
-                    {
-                        AppendSearchResultCard(resultsSb, "Person", Html(p.FirstName + " " + p.LastName),
-                                string.Empty, string.Empty, BasePath + "/profile?id=" + p.PrincipalID);
-                    }
-                }
+                "busy" => hits.OrderByDescending(hit => hit.Busy).ThenByDescending(hit => hit.Traffic),
+                "date" => hits.OrderBy(hit => hit.Category == "classifieds" ? -hit.Date.Ticks : hit.Date.Ticks),
+                "price" => hits.OrderBy(hit => hit.Price),
+                "size" => hits.OrderByDescending(hit => hit.Area),
+                "name" => hits.OrderBy(hit => hit.Title, StringComparer.OrdinalIgnoreCase),
+                _ => hits.OrderBy(hit => hit.Rank).ThenBy(hit => hit.Category == "events" ? hit.Date.Ticks : hit.Category == "classifieds" ? -hit.Date.Ticks : 0)
+                        .ThenByDescending(hit => hit.Busy).ThenByDescending(hit => hit.Traffic)
+            };
+            return sorted.ThenBy(hit => hit.Title, StringComparer.OrdinalIgnoreCase);
+        }
+
+        // Everything that matches, in every category; without a query, everything there is to browse (no people or groups).
+        private List<SearchHit> GatherSearchHits(string query, WebSession session)
+        {
+            string[] words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            // The services look for one piece of text; the other words are checked here, so their order doesn't matter.
+            string longest = words.OrderByDescending(word => word.Length).FirstOrDefault() ?? string.Empty;
+            List<SearchHit> hits = new List<SearchHit>();
+
+            List<GridRegion> regions = m_GridService?.GetRegionRange(UUID.Zero, 0, 2000000, 0, 2000000) ?? new List<GridRegion>();
+            Dictionary<string, GridRegion> byName = new Dictionary<string, GridRegion>(StringComparer.OrdinalIgnoreCase);
+            foreach (GridRegion region in regions)
+                byName[region.RegionName] = region;
+            List<GridRegion> open = FilterOnlineRegions(regions);
+            HashSet<UUID> openIds = new HashSet<UUID>(open.Select(region => region.RegionID));
+            Dictionary<UUID, int> people = new Dictionary<UUID, int>();
+            if (m_GridUserService != null && GetSetting("ShowBusiestRegions", "true") == "true")
+            {
+                foreach (GridUserInfo user in m_GridUserService.GetOnlineUsers(new HashSet<string>(openIds.Select(id => id.ToString()))))
+                    people[user.LastRegionID] = people.TryGetValue(user.LastRegionID, out int here) ? here + 1 : 1;
             }
 
-            if ((category == "all" || category == "places") && m_SearchService != null)
+            void Add(SearchHit hit)
             {
-                List<LandSearchRecord> places = m_SearchService.SearchPlaces(query, 0, perCategory, maxAccess);
-                if (places.Count > 0)
+                hit.Title ??= string.Empty;
+                hit.Text ??= string.Empty;
+                hit.RegionName ??= string.Empty;
+                if (words.Length > 1 && hit.Category is not ("people" or "groups")
+                        && !words.All(word => (hit.Title + " " + hit.Text + " " + hit.RegionName).Contains(word, StringComparison.OrdinalIgnoreCase)))
+                    return;
+                if (byName.TryGetValue(hit.RegionName, out GridRegion region))
                 {
-                    totalResults += places.Count;
-                    resultsSb.Append("<h2>Places</h2>");
-                    foreach (LandSearchRecord place in places)
-                    {
-                        string meta = place.ForSale ? "For sale - " + place.SalePrice + " " + m_currencySymbol + " (" + place.Area + " m²)" : place.Area + " m²";
-                        AppendSearchResultCard(resultsSb, "Place", Html(place.Name), meta, string.Empty, null);
-                    }
+                    hit.Region = openIds.Contains(region.RegionID) ? region : null;
+                    hit.Access = region.Access;
                 }
-            }
-
-            if ((category == "all" || category == "events") && m_EventsService != null)
-            {
-                List<EventItem> events = m_EventsService.SearchEvents(query, 0, perCategory);
-                if (events.Count > 0)
-                {
-                    totalResults += events.Count;
-                    resultsSb.Append("<h2>Events</h2>");
-                    foreach (EventItem ev in events)
-                    {
-                        string meta = ev.Location + " &middot; " + ev.EventDate.ToString("yyyy-MM-dd HH:mm") + " UTC";
-                        AppendSearchResultCard(resultsSb, "Event", Html(ev.Title), meta, Html(ev.Description), null);
-                    }
-                }
-            }
-
-            if ((category == "all" || category == "classifieds") && m_UserProfilesService != null)
-            {
-                List<UserClassifiedAdd> classifieds = m_UserProfilesService.SearchClassifieds(query, 0, perCategory);
-                if (classifieds.Count > 0)
-                {
-                    totalResults += classifieds.Count;
-                    resultsSb.Append("<h2>Classifieds</h2>");
-                    foreach (UserClassifiedAdd ad in classifieds)
-                    {
-                        AppendSearchResultCard(resultsSb, "Classified", Html(ad.Name), Html(ad.SimName), Html(ad.Description), null);
-                    }
-                }
-            }
-
-            if ((category == "all" || category == "groups") && m_GroupsSearchService != null)
-            {
-                string requestingAgentId = session != null ? session.PrincipalID.ToString() : UUID.Zero.ToString();
-                List<DirGroupsReplyData> groups = m_GroupsSearchService.FindGroups(requestingAgentId, query);
-                if (groups.Count > 0)
-                {
-                    totalResults += groups.Count;
-                    resultsSb.Append("<h2>Groups</h2>");
-                    foreach (DirGroupsReplyData g in groups.GetRange(0, Math.Min(perCategory, groups.Count)))
-                    {
-                        AppendSearchResultCard(resultsSb, "Group", Html(g.groupName), g.members + " members", string.Empty, null);
-                    }
-                }
-            }
-
-            // Picks are entirely viewer-managed (no web create/edit page,
-            // matching Groups above) - this is how they surface on the web
-            // at all: grid-wide keyword search, not a dedicated browse page.
-            if ((category == "all" || category == "picks") && m_UserProfilesService != null)
-            {
-                List<UserProfilePick> picks = m_UserProfilesService.SearchPicks(query, 0, perCategory);
-                if (picks.Count > 0)
-                {
-                    totalResults += picks.Count;
-                    resultsSb.Append("<h2>Picks</h2>");
-                    foreach (UserProfilePick pick in picks)
-                    {
-                        AppendSearchResultCard(resultsSb, "Pick", Html(pick.Name), Html(pick.SimName), Html(pick.Desc),
-                                BasePath + "/profile?id=" + pick.CreatorId);
-                    }
-                }
+                hit.Rank = query.Length == 0 ? 0
+                        : hit.Title.Equals(query, StringComparison.OrdinalIgnoreCase) ? 0
+                        : hit.Title.StartsWith(query, StringComparison.OrdinalIgnoreCase) ? 1
+                        : hit.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ? 2
+                        : words.All(word => hit.Title.Contains(word, StringComparison.OrdinalIgnoreCase)) ? 3 : 4;
+                hits.Add(hit);
             }
 
             if (m_SearchService != null)
-                m_SearchService.LogSearch(query, category, totalResults);
+            {
+                foreach (LandSearchRecord place in m_SearchService.SearchPlaces(longest, 0, SearchMostPerCategory, 42))
+                {
+                    SearchHit PlaceHit(string category) => new SearchHit
+                    {
+                        Category = category, Title = place.Name, Text = place.Description, RegionName = place.RegionName, Position = LandingOf(place), Picture = place.SnapshotID,
+                        Id = place.ParcelID, Traffic = place.Dwell, Access = 42,
+                        Busy = byName.TryGetValue(place.RegionName ?? string.Empty, out GridRegion region) && people.TryGetValue(region.RegionID, out int here) ? here : 0,
+                        Label = ParcelCategories.TryGetValue(place.Category, out string label) ? label : string.Empty, Meta = Html(label ?? string.Empty)
+                    };
+                    Add(PlaceHit("places"));
+                    // Places whose owner chose a category for them, as in the destination guide.
+                    if (place.Category > 0)
+                        Add(PlaceHit("destinations"));
+                }
 
-            sb.Append("<p>").Append(totalResults).Append(totalResults == 1 ? " result for &ldquo;" : " results for &ldquo;")
-              .Append(Html(query)).Append("&rdquo;</p>");
+                foreach (LandSearchRecord land in m_SearchService.SearchLandForSale(0, 0, 0, 1000))
+                {
+                    if (longest.Length == 0 || (land.Name + " " + land.Description + " " + land.RegionName).Contains(longest, StringComparison.OrdinalIgnoreCase))
+                        Add(new SearchHit
+                        {
+                            Category = "land", Title = land.Name, Text = land.Description, RegionName = land.RegionName, Position = LandingOf(land), Picture = land.SnapshotID,
+                            Id = land.ParcelID, Price = land.SalePrice, Area = land.Area, Access = 42,
+                            Meta = Html(m_currencySymbol) + " " + land.SalePrice.ToString("N0") + " &middot; " + land.Area.ToString("N0") + " m&sup2;" + (land.Auction ? " &middot; Auction" : string.Empty)
+                        });
+                }
+            }
 
-            if (totalResults == 0)
-                sb.Append("<p>No matches. Try a different or shorter search term.</p>");
+            // Open regions by name, where none of their places are in the list already.
+            HashSet<string> covered = new HashSet<string>(hits.Where(hit => hit.Category == "places").Select(hit => hit.RegionName), StringComparer.OrdinalIgnoreCase);
+            foreach (GridRegion region in FilterListedRegions(open.Where(region => !covered.Contains(region.RegionName)
+                    && words.All(word => region.RegionName.Contains(word, StringComparison.OrdinalIgnoreCase))).ToList()))
+            {
+                Add(new SearchHit
+                {
+                    Category = "places", Title = region.RegionName, RegionName = region.RegionName, Id = region.RegionID,
+                    Busy = people.TryGetValue(region.RegionID, out int here) ? here : 0, Meta = "Region"
+                });
+            }
+
+            if (m_EventsService != null)
+            {
+                foreach (EventItem ev in query.Length == 0 ? m_EventsService.GetUpcoming(0, SearchMostPerCategory) : m_EventsService.SearchEvents(longest, 0, SearchMostPerCategory))
+                {
+                    GridRegion region = RegionAt(ev.GlobalPos, regions, out Vector3 position);
+                    string text = ev.Description ?? string.Empty;
+                    Add(new SearchHit
+                    {
+                        Category = "events", Title = ev.Title, Text = text, RegionName = region?.RegionName ?? ev.Location, Position = position, Id = ev.ID, Date = ev.EventDate,
+                        Meta = "<time datetime=\"" + ev.EventDate.ToString("yyyy-MM-ddTHH:mm:ss") + "Z\">" + ev.EventDate.ToString("MMM d, h:mm tt") + " UTC</time>"
+                                + (string.IsNullOrEmpty(ev.Category) ? string.Empty : " &middot; " + Html(ev.Category))
+                    });
+                }
+            }
+
+            if (m_UserProfilesService != null)
+            {
+                foreach (UserClassifiedAdd ad in query.Length == 0 ? m_UserProfilesService.GetRecentClassifieds(SearchMostPerCategory) : m_UserProfilesService.SearchClassifieds(longest, 0, SearchMostPerCategory))
+                {
+                    RegionAt(ad.GlobalPos, regions, out Vector3 position);
+                    Add(new SearchHit
+                    {
+                        Category = "classifieds", Title = ad.Name, Text = ad.Description, RegionName = ad.SimName, Position = position, Id = ad.ClassifiedId, Picture = ad.SnapshotId,
+                        Date = DateTimeOffset.FromUnixTimeSeconds(ad.CreationDate).UtcDateTime,
+                        Meta = ad.Category > 0 && ad.Category < ClassifiedCategories.Length ? Html(ClassifiedCategories[ad.Category]) : string.Empty
+                    });
+                }
+
+                if (query.Length > 0)
+                {
+                    foreach (UserProfilePick pick in m_UserProfilesService.SearchPicks(longest, 0, SearchMostPerCategory))
+                    {
+                        RegionAt(pick.GlobalPos, regions, out Vector3 position);
+                        Add(new SearchHit
+                        {
+                            Category = "picks", Title = pick.Name, Text = pick.Desc, RegionName = pick.SimName, Position = position, Id = pick.PickId, Picture = pick.SnapshotId,
+                            Url = BasePath + "/profile?id=" + pick.CreatorId, Meta = "A resident's favorite place"
+                        });
+                    }
+                }
+            }
+
+            if (query.Length > 0 && m_UserAccountService != null)
+            {
+                foreach (UserAccount person in m_UserAccountService.GetUserAccounts(UUID.Zero, query).Where(account => account.UserLevel >= 0).Take(SearchMostPerCategory))
+                    Add(new SearchHit { Category = "people", Title = person.FirstName + " " + person.LastName, Id = person.PrincipalID, Url = BasePath + "/profile?id=" + person.PrincipalID });
+            }
+
+            if (query.Length > 0 && m_GroupsSearchService != null)
+            {
+                foreach (DirGroupsReplyData group in m_GroupsSearchService.FindGroups((session?.PrincipalID ?? UUID.Zero).ToString(), query).Take(SearchMostPerCategory))
+                    Add(new SearchHit { Category = "groups", Title = group.groupName, Id = group.groupID, Busy = group.members, Meta = group.members + (group.members == 1 ? " member" : " members") });
+            }
+            return hits;
+        }
+
+        private static Vector3 LandingOf(LandSearchRecord place) => place.LandingX != 0f || place.LandingY != 0f
+                ? new Vector3(place.LandingX, place.LandingY, place.LandingZ) : new Vector3(128f, 128f, 25f);
+
+        // The region and the spot in it for a position on the whole grid, as events, classifieds and picks keep it.
+        private static GridRegion RegionAt(string globalPosition, List<GridRegion> regions, out Vector3 position)
+        {
+            position = new Vector3(128f, 128f, 25f);
+            if (string.IsNullOrEmpty(globalPosition) || !Vector3d.TryParse(globalPosition, out Vector3d global) || (global.X == 0 && global.Y == 0))
+                return null;
+            GridRegion region = regions.FirstOrDefault(r => global.X >= r.RegionLocX && global.X < r.RegionLocX + r.RegionSizeX
+                    && global.Y >= r.RegionLocY && global.Y < r.RegionLocY + r.RegionSizeY);
+            if (region != null)
+                position = new Vector3((float)(global.X - region.RegionLocX), (float)(global.Y - region.RegionLocY), (float)global.Z);
+            return region;
+        }
+
+        private void AppendSearchHit(StringBuilder sb, SearchHit hit, bool isViewer)
+        {
+            bool isPerson = hit.Category == "people";
+            string viewerPage = hit.Category switch { "people" => "agent", "groups" => "group", "classifieds" => "classified", _ => null };
+            if (viewerPage != null)
+                viewerPage = "secondlife:///app/" + viewerPage + "/" + hit.Id + "/about";
+            string url = isViewer && viewerPage != null ? viewerPage
+                    : hit.Url ?? (hit.Category is "places" or "destinations" or "land" && hit.Region != null ? RegionPageUrl(hit.Region) : null);
+            UUID picture = isPerson ? GetStarterLookThumbnail(hit.Id) : hit.Picture;
+
+            sb.Append("<article class=\"hit\">");
+            if (hit.Category is not ("groups" or "events") || hit.Region != null)
+            {
+                sb.Append(isPerson ? "<div class=\"hit-pic round\">" : "<div class=\"hit-pic\">");
+                if (picture != UUID.Zero)
+                    sb.Append("<img src=\"/CAPS/GetTexture?texture_id=").Append(picture).Append("&amp;format=jpeg\" alt=\"\" loading=\"lazy\" onerror=\"this.remove()\">");
+                else if (hit.Region != null)
+                    sb.Append(RegionPicture(hit.Region));
+                sb.Append("</div>");
+            }
+
+            sb.Append("<div class=\"hit-body\"><h3>");
+            if (url != null)
+                sb.Append("<a href=\"").Append(Html(url)).Append("\">").Append(Html(hit.Title)).Append("</a>");
             else
-                sb.Append(resultsSb);
+                sb.Append(Html(hit.Title));
+            sb.Append("</h3>");
 
-            WritePage(request, response, PageTitle("Search: ") + Html(query), sb.ToString());
+            List<string> meta = new List<string>();
+            if (hit.Meta.Length > 0)
+                meta.Add(hit.Meta);
+            if (hit.RegionName.Length > 0 && !hit.RegionName.Equals(hit.Title, StringComparison.OrdinalIgnoreCase))
+                meta.Add(Html(hit.RegionName));
+            if (hit.Busy > 0 && (hit.Category is "places" or "destinations"))
+                meta.Add(hit.Busy + (hit.Busy == 1 ? " person here now" : " people here now"));
+            if (hit.Access == 21 || (hit.Access == 42 && hit.Region != null))
+                meta.Add(hit.Access == 21 ? "Moderate" : "Adult");
+            if (meta.Count > 0)
+                sb.Append("<div class=\"result-meta\">").Append(string.Join(" &middot; ", meta)).Append("</div>");
+            if (!string.IsNullOrWhiteSpace(hit.Text))
+                sb.Append("<p>").Append(Html(TruncateText(hit.Text, 220))).Append("</p>");
+
+            sb.Append("<div class=\"hit-links\">");
+            if (hit.Region != null)
+            {
+                sb.Append("<a href=\"").Append(Html(TeleportUrl(hit, isViewer))).Append("\">Teleport</a>");
+                if (isViewer)
+                    sb.Append("<a href=\"").Append(Html(MapUrl(hit))).Append("\">Show on map</a>");
+            }
+            else if (hit.Category is "places" or "destinations" or "land")
+                sb.Append("<span>Closed right now</span>");
+            if (!isViewer && viewerPage != null)
+                sb.Append("<a href=\"").Append(viewerPage).Append("\">Open in your viewer</a>");
+            sb.Append("</div></div></article>");
+        }
+
+        // Names of places, regions and events that are almost what was typed.
+        private List<string> SuggestSpelling(string query, int maxAccess)
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (SearchHit hit in GatherSearchHits(string.Empty, null))
+            {
+                if (hit.Access > maxAccess)
+                    continue;
+                names.Add(hit.Title.Trim());
+                foreach (string word in hit.Title.Split(new[] { ' ', '-', ',', '.', '\'', '!' }, StringSplitOptions.RemoveEmptyEntries))
+                    names.Add(word);
+            }
+            int allowed = query.Length < 5 ? 1 : 2;
+            return names.Where(name => name.Length >= 3 && Math.Abs(name.Length - query.Length) <= allowed)
+                    .Select(name => (Name: name, Distance: EditDistance(name.ToLowerInvariant(), query.ToLowerInvariant())))
+                    .Where(x => x.Distance <= allowed).OrderBy(x => x.Distance).ThenBy(x => x.Name).Take(3).Select(x => x.Name).ToList();
+        }
+
+        private static int EditDistance(string a, string b)
+        {
+            int[] row = Enumerable.Range(0, b.Length + 1).ToArray();
+            for (int i = 1; i <= a.Length; i++)
+            {
+                int diagonal = row[0];
+                row[0] = i;
+                for (int j = 1; j <= b.Length; j++)
+                {
+                    int above = row[j];
+                    row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
+                    diagonal = above;
+                }
+            }
+            return row[b.Length];
         }
 
         // Debounced autocomplete against /search/suggest, backed by real
@@ -6303,37 +6515,9 @@ namespace OpenSim.Server.Handlers.WebInterface
             }
         }
 
-        private static string CategoryIcon(string category)
-        {
-            switch (category)
-            {
-                case "people": return "person";
-                case "places": return "place";
-                case "events": return "calendar";
-                case "classifieds": return "tag";
-                case "groups": return "group";
-                case "picks": return "star";
-                default: return string.Empty;
-            }
-        }
-
         private static void AppendSearchStat(StringBuilder sb, string icon, int count, string label)
         {
             sb.Append("<span class=\"stat\">").Append(Icon(icon)).Append("<strong>").Append(count).Append("</strong> ").Append(Html(label)).Append("</span>");
-        }
-
-        private static void AppendSearchResultCard(StringBuilder sb, string typeLabel, string title, string meta, string description, string url)
-        {
-            sb.Append("<div class=\"result-card\"><span class=\"result-badge\">").Append(Html(typeLabel)).Append("</span>");
-            if (!string.IsNullOrEmpty(url))
-                sb.Append("<h3><a href=\"").Append(url).Append("\">").Append(title).Append("</a></h3>");
-            else
-                sb.Append("<h3>").Append(title).Append("</h3>");
-            if (!string.IsNullOrEmpty(meta))
-                sb.Append("<div class=\"result-meta\">").Append(meta).Append("</div>");
-            if (!string.IsNullOrEmpty(description))
-                sb.Append("<p class=\"result-desc\">").Append(description).Append("</p>");
-            sb.Append("</div>");
         }
 
         // Land for Sale - the existing ISearchService.SearchLandForSale
@@ -6366,8 +6550,7 @@ namespace OpenSim.Server.Handlers.WebInterface
 
             StringBuilder sb = new StringBuilder();
             sb.Append("<h1>Land for Sale</h1>");
-            sb.Append("<div class=\"subnav\"><a href=\"").Append(BasePath).Append("/search\">Search</a>")
-              .Append("<a class=\"active\" href=\"").Append(BasePath).Append("/landsearch\">Land for Sale</a></div>");
+            sb.Append("<p><a href=\"").Append(BasePath).Append("/search?cat=land\">Search land for sale</a></p>");
             sb.Append("<p>Parcels and regions ready for immediate ownership. Check each parcel's ")
               .Append("description for specific terms.</p>");
 
@@ -6378,13 +6561,14 @@ namespace OpenSim.Server.Handlers.WebInterface
                 return;
             }
 
-            List<LandSearchRecord> all = m_SearchService.SearchLandForSale(0, 0, 0, 1000);
-            List<LandSearchRecord> full = all.FindAll(r => r.Area == FullRegionSqm);
-            List<LandSearchRecord> half = all.FindAll(r => r.Area == FullRegionSqm / 2);
-            List<LandSearchRecord> quarter = all.FindAll(r => r.Area == FullRegionSqm / 4);
-            List<LandSearchRecord> eighth = all.FindAll(r => r.Area == FullRegionSqm / 8);
-            List<LandSearchRecord> small = all.FindAll(r => r.Area > 0 && r.Area < FullRegionSqm / 8);
-            List<LandSearchRecord> other = all.FindAll(r =>
+            bool isViewer = IsViewerRequest(request, response);
+            List<SearchHit> all = GatherSearchHits(string.Empty, null).FindAll(hit => hit.Category == "land").OrderBy(hit => hit.Price).ToList();
+            List<SearchHit> full = all.FindAll(r => r.Area == FullRegionSqm);
+            List<SearchHit> half = all.FindAll(r => r.Area == FullRegionSqm / 2);
+            List<SearchHit> quarter = all.FindAll(r => r.Area == FullRegionSqm / 4);
+            List<SearchHit> eighth = all.FindAll(r => r.Area == FullRegionSqm / 8);
+            List<SearchHit> small = all.FindAll(r => r.Area > 0 && r.Area < FullRegionSqm / 8);
+            List<SearchHit> other = all.FindAll(r =>
                     r.Area != FullRegionSqm && r.Area != FullRegionSqm / 2 && r.Area != FullRegionSqm / 4 &&
                     r.Area != FullRegionSqm / 8 && !(r.Area > 0 && r.Area < FullRegionSqm / 8));
 
@@ -6402,7 +6586,7 @@ namespace OpenSim.Server.Handlers.WebInterface
             }
             else
             {
-                List<LandSearchRecord> shown;
+                List<SearchHit> shown;
                 string label;
                 switch (bucket)
                 {
@@ -6424,11 +6608,8 @@ namespace OpenSim.Server.Handlers.WebInterface
                 }
                 else
                 {
-                    foreach (LandSearchRecord r in shown)
-                    {
-                        string meta = r.SalePrice + " " + m_currencySymbol + " &middot; " + r.Area + " m&sup2;" + (r.Auction ? " &middot; Auction" : string.Empty);
-                        AppendSearchResultCard(sb, "For Sale", Html(r.Name), meta, string.Empty, null);
-                    }
+                    foreach (SearchHit hit in shown)
+                        AppendSearchHit(sb, hit, isViewer);
                 }
             }
 

@@ -25,6 +25,7 @@ namespace OpenSim.Services.Interfaces
         // suggestions on /web/search (see ISearchData for the rationale).
         void LogSearch(string query, string category, int resultCount);
         List<string> GetTrendingQueries(int count);
+        void ClearSearchLog();
         List<string> GetSuggestions(string prefix, int count);
 
         // /myland self-service source - see ISearchData for the rationale.

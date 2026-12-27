@@ -61,7 +61,7 @@ namespace OpenSim.Data.MySQL
                 using (MySqlCommand cmd = new MySqlCommand(
                         "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                         "land.RegionUUID, regions.regionName, land.Description, land.Category, " +
-                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                         "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                         "WHERE (land.LandFlags & ?ShowDirectory) <> 0 AND (land.Name LIKE ?query OR land.Description LIKE ?query) " +
                         "AND COALESCE(regions.access, 42) <= ?maxAccess " +
@@ -99,7 +99,7 @@ namespace OpenSim.Data.MySQL
                 using (MySqlCommand cmd = new MySqlCommand(
                         "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                         "land.RegionUUID, regions.regionName, land.Description, land.Category, " +
-                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                         "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                         "WHERE (land.LandFlags & ?ShowDirectory) <> 0 AND land.Category > 0 " +
                         "AND COALESCE(regions.access, 42) <= ?maxAccess " +
@@ -150,7 +150,7 @@ namespace OpenSim.Data.MySQL
 
                 string sql = "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                         "land.RegionUUID, regions.regionName, land.Description, land.Category, " +
-                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                         "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                         "WHERE (land.LandFlags & ?ForSale) <> 0 AND (land.LandFlags & ?ShowDirectory) <> 0 ";
                 if (maxPrice > 0)
@@ -202,6 +202,16 @@ namespace OpenSim.Data.MySQL
                     cmd.Parameters.AddWithValue("?now", Util.UnixTimeSinceEpoch());
                     cmd.ExecuteNonQuery();
                 }
+            }
+        }
+
+        public void ClearSearchLog()
+        {
+            using (MySqlConnection dbcon = new MySqlConnection(m_connectionString))
+            using (MySqlCommand cmd = new MySqlCommand("DELETE FROM search_log", dbcon))
+            {
+                dbcon.Open();
+                cmd.ExecuteNonQuery();
             }
         }
 
@@ -278,7 +288,7 @@ namespace OpenSim.Data.MySQL
                 using (MySqlCommand cmd = new MySqlCommand(
                         "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                         "land.RegionUUID, regions.regionName, land.Description, land.Category, " +
-                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                         "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                         "WHERE land.OwnerUUID = ?ownerID ORDER BY regions.regionName, land.Name", dbcon))
                 {
@@ -306,7 +316,7 @@ namespace OpenSim.Data.MySQL
                 using (MySqlCommand cmd = new MySqlCommand(
                         "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                         "land.RegionUUID, regions.regionName, land.Description, land.Category, " +
-                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                         "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                         "WHERE land.RegionUUID = ?regionID ORDER BY land.Name", dbcon))
                 {
@@ -360,6 +370,7 @@ namespace OpenSim.Data.MySQL
             record.LandingX = reader.IsDBNull(11) ? 0f : (float)reader.GetDouble(11);
             record.LandingY = reader.IsDBNull(12) ? 0f : (float)reader.GetDouble(12);
             record.LandingZ = reader.IsDBNull(13) ? 0f : (float)reader.GetDouble(13);
+            record.SnapshotID = !reader.IsDBNull(14) && UUID.TryParse(reader.GetValue(14).ToString(), out UUID snapshot) ? snapshot : UUID.Zero;
             return record;
         }
     }

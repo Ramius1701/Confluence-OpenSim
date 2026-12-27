@@ -48,6 +48,11 @@ namespace OpenSim.Services.SearchService
             return m_Database.GetTrendingQueries(count);
         }
 
+        public void ClearSearchLog()
+        {
+            m_Database.ClearSearchLog();
+        }
+
         public List<string> GetSuggestions(string prefix, int count)
         {
             return m_Database.GetSuggestions(prefix, count);

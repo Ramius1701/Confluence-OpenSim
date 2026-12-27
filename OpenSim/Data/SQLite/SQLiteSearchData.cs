@@ -49,7 +49,7 @@ namespace OpenSim.Data.SQLite
                 using (SQLiteCommand cmd = new SQLiteCommand(
                         "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                         "land.RegionUUID, regions.regionName, land.Desc, land.Category, " +
-                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                         "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                         "WHERE (land.LandFlags & :showdir) <> 0 AND (land.Name LIKE :query OR land.Desc LIKE :query) " +
                         "AND COALESCE(regions.access, 42) <= :maxaccess " +
@@ -83,7 +83,7 @@ namespace OpenSim.Data.SQLite
                 using (SQLiteCommand cmd = new SQLiteCommand(
                         "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                         "land.RegionUUID, regions.regionName, land.Desc, land.Category, " +
-                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                         "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                         "WHERE (land.LandFlags & :showdir) <> 0 AND land.Category > 0 " +
                         "AND COALESCE(regions.access, 42) <= :maxaccess " +
@@ -116,7 +116,7 @@ namespace OpenSim.Data.SQLite
 
             string sql = "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                     "land.RegionUUID, regions.regionName, land.Desc, land.Category, " +
-                    "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                    "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                     "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                     "WHERE (land.LandFlags & :forsale) <> 0 AND (land.LandFlags & :showdir) <> 0 ";
             if (maxPrice > 0)
@@ -165,6 +165,15 @@ namespace OpenSim.Data.SQLite
                     cmd.Parameters.Add(new SQLiteParameter(":now", Util.UnixTimeSinceEpoch()));
                     cmd.ExecuteNonQuery();
                 }
+            }
+        }
+
+        public void ClearSearchLog()
+        {
+            lock (this)
+            {
+                using (SQLiteCommand cmd = new SQLiteCommand("DELETE FROM search_log", m_conn))
+                    cmd.ExecuteNonQuery();
             }
         }
 
@@ -230,7 +239,7 @@ namespace OpenSim.Data.SQLite
                 using (SQLiteCommand cmd = new SQLiteCommand(
                         "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                         "land.RegionUUID, regions.regionName, land.Desc, land.Category, " +
-                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                         "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                         "WHERE land.OwnerUUID = :ownerid ORDER BY regions.regionName, land.Name", m_conn))
                 {
@@ -256,7 +265,7 @@ namespace OpenSim.Data.SQLite
                 using (SQLiteCommand cmd = new SQLiteCommand(
                         "SELECT land.UUID, land.Name, land.LandFlags, land.SalePrice, land.AuctionID, land.Area, land.Dwell, " +
                         "land.RegionUUID, regions.regionName, land.Desc, land.Category, " +
-                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ FROM land " +
+                        "land.UserLocationX, land.UserLocationY, land.UserLocationZ, land.SnapshotUUID FROM land " +
                         "LEFT JOIN regions ON land.RegionUUID = regions.uuid " +
                         "WHERE land.RegionUUID = :regionid ORDER BY land.Name", m_conn))
                 {
@@ -304,6 +313,7 @@ namespace OpenSim.Data.SQLite
             record.LandingX = reader.IsDBNull(11) ? 0f : System.Convert.ToSingle(reader.GetValue(11));
             record.LandingY = reader.IsDBNull(12) ? 0f : System.Convert.ToSingle(reader.GetValue(12));
             record.LandingZ = reader.IsDBNull(13) ? 0f : System.Convert.ToSingle(reader.GetValue(13));
+            record.SnapshotID = !reader.IsDBNull(14) && UUID.TryParse(reader.GetValue(14).ToString(), out UUID snapshot) ? snapshot : UUID.Zero;
             return record;
         }
     }
