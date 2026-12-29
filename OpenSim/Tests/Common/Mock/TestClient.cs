@@ -886,8 +886,12 @@ namespace OpenSim.Tests.Common
 
         }
 
+        /// <summary>Raised for each alert message sent to this client.</summary>
+        public event Action<string> OnReceivedAlertMessage;
+
         public void SendAlertMessage(string message)
         {
+            OnReceivedAlertMessage?.Invoke(message);
         }
 
         public void SendAgentAlertMessage(string message, bool modal)
@@ -1247,8 +1251,12 @@ namespace OpenSim.Tests.Common
         {
         }
 
+        /// <summary>Raised for each calling card offer sent to this client: who it is from, and the card's item id.</summary>
+        public event Action<UUID, UUID> OnReceivedOfferCallingCard;
+
         public void SendOfferCallingCard (UUID destID, UUID transactionID)
         {
+            OnReceivedOfferCallingCard?.Invoke(destID, transactionID);
         }
 
         public void SendAcceptCallingCard (UUID transactionID)

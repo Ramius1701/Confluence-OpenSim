@@ -217,9 +217,12 @@ namespace OpenSim.Region.ClientStack.Linden
                 {
                     lock (responses)
                     {
-                        responses.Remove(requestID);
-                        lock(dropedResponses)
-                            dropedResponses.Add(requestID);
+                        // A response already waiting means nothing more will be published for this request.
+                        if(!responses.Remove(requestID))
+                        {
+                            lock(dropedResponses)
+                                dropedResponses.Add(requestID);
+                        }
                     }
                 };
 
@@ -308,8 +311,13 @@ namespace OpenSim.Region.ClientStack.Linden
 */
                 }
                 OSHttpResponse response = new OSHttpResponse(requestinfo.request);
-                m_getAssetHandler.Handle(requestinfo.request, response, m_hgassets);
+                // The worker is free while the asset is fetched.
+                m_getAssetHandler.BeginHandle(requestinfo.request, response, m_hgassets,
+                    () => Publish(requestID, response));
+            }
 
+            private void Publish(UUID requestID, OSHttpResponse response)
+            {
                 lock(responses)
                 {
                     lock(dropedResponses)

@@ -1067,6 +1067,8 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                 m_Suspended = false;
                 m_DetachQuantum = 0;
                 m_DetachReady.Set();
+                // It is SUSPENDED when its turn to run came while it was held, for example in an llSleep.
+                WakeFromSuspended();
                 if ((m_EventQueue is not null) &&
                     (m_EventQueue.First is not null) &&
                     (m_IState == XMRInstState.IDLE))
@@ -1076,6 +1078,30 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                 }
                 m_HasRun = true;
             }
+        }
+
+        /**
+         * @brief Put a script that is SUSPENDED back where it goes on from, unless
+         *        something still holds it: a suspend, or not being set to run.
+         *        Assumes caller has the m_QueueLock locked.
+         */
+        public void WakeFromSuspended()
+        {
+            if (m_IState != XMRInstState.SUSPENDED || !m_Running || m_SuspendCount != 0)
+                return;
+
+            if (eventCode != ScriptEventCode.None)
+            {
+                m_IState = XMRInstState.ONYIELDQ;
+                m_Engine.QueueToYield(this);
+            }
+            else if (m_EventQueue is not null && m_EventQueue.First is not null)
+            {
+                m_IState = XMRInstState.ONSTARTQ;
+                m_Engine.QueueToStart(this);
+            }
+            else
+                m_IState = XMRInstState.IDLE;
         }
 
         /**

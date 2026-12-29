@@ -2038,8 +2038,7 @@ namespace OpenSim.Region.CoreModules.Framework.EntityTransfer
             }
             if (!agent.Appearance.CanTeleport(ctx.OutboundVersion))
             {
-                if (agent.ControllingClient is null)
-                    agent.ControllingClient.SendAlertMessage(OutfitTPError);
+                agent.ControllingClient?.SendAlertMessage(OutfitTPError);
                 return agent;
             }
 

@@ -2695,6 +2695,9 @@ namespace OpenSim.Region.Framework.Scenes
             dupe.Undoing = false;
 
             dupe.m_inventory = new SceneObjectPartInventory(dupe);
+            // A copy that is not shown to users is what a backup stores; see SceneObjectPartInventory.CopiedFrom.
+            if (!userExposed)
+                dupe.m_inventory.CopiedFrom(m_inventory);
             dupe.m_inventory.Items = (TaskInventoryDictionary)m_inventory.Items.Clone();
 
             if (userExposed)

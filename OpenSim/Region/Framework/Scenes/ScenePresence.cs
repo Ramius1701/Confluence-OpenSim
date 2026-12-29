@@ -6837,7 +6837,7 @@ namespace OpenSim.Region.Framework.Scenes
                             goto case "sequence";
                         do
                         {
-                            index = Random.Shared.Next(spawnPoints.Length - 1);
+                            index = Random.Shared.Next(spawnPoints.Length);
 
                             spawnPosition = spawnPoints[index].GetLocation(teleHubPosition, teleHubRotation);
                             land = m_scene.LandChannel.GetLandObject(spawnPosition.X,spawnPosition.Y);
@@ -6850,6 +6850,7 @@ namespace OpenSim.Region.Framework.Scenes
                             goto case "sequence";
 
                         pos = spawnPosition;
+                        positionChanged = true;
                         return true;
 
                     case "sequence":

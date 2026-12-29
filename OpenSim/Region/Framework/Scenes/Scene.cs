@@ -480,6 +480,10 @@ namespace OpenSim.Region.Framework.Scenes
         }
         private volatile bool m_shuttingDown;
 
+        // Set by Close() once the watchdog, map refresh and restart-notify timers are stopped and disposed. A handler
+        // that was already queued when the timer stopped checks it and does nothing.
+        private volatile bool m_timersClosed;
+
         /// <summary>
         /// Is the scene active?
         /// </summary>
@@ -1567,6 +1571,9 @@ namespace OpenSim.Region.Framework.Scenes
         // subsequently the agent will never see the region come back online.
         public void RestartNotifyWaitElapsed(object sender, ElapsedEventArgs e)
         {
+            if (m_timersClosed)
+                return;
+
             m_restartWaitTimer.Stop();
             lock (m_regionRestartNotifyList)
             {
@@ -1626,6 +1633,7 @@ namespace OpenSim.Region.Framework.Scenes
             StatsReporter.Close();
             m_restartTimer.Stop();
             m_restartTimer.Close();
+            CloseTimers();
 
             if (!GridService.DeregisterRegion(RegionInfo.RegionID))
                 m_log.Warn($"[SCENE]: Deregister from grid failed for region {Name}");
@@ -1908,7 +1916,11 @@ namespace OpenSim.Region.Framework.Scenes
                     {
                         m_cleaningTemps = true;
                         WorkManager.RunInThreadPool(
-                            delegate { CleanTempObjects(); m_cleaningTemps = false; }, null, $"CleanTempObjects ({Name})");
+                            delegate
+                            {
+                                try { CleanTempObjects(); }
+                                finally { m_cleaningTemps = false; }
+                            }, null, $"CleanTempObjects ({Name})");
                         nowMS = Util.GetTimeStampMS();
                         tempOnRezMS = (float)(nowMS - lastMS); // bad.. counts the FireAndForget, not CleanTempObjects
                         lastMS = nowMS;
@@ -4051,6 +4063,7 @@ namespace OpenSim.Region.Framework.Scenes
             lock (m_removeClientPrivLock)
             {
                 bool isChildAgent = false;
+                bool alreadyCounted = false;
 
                 ScenePresence avatar = GetScenePresence(agentID);
 
@@ -4089,6 +4102,7 @@ namespace OpenSim.Region.Framework.Scenes
                     }
 
                     m_sceneGraph.removeUserCount(!isChildAgent);
+                    alreadyCounted = true;
 
                     if (closeChildAgents && !isChildAgent)
                     {
@@ -4140,7 +4154,7 @@ namespace OpenSim.Region.Framework.Scenes
                         // scene with possibly bad effects (e.g. continually timing out on unacked packets and triggering
                         // the same cleanup exception continually.
                         m_authenticateHandler.RemoveCircuit(acd);
-                        m_sceneGraph.RemoveScenePresence(agentID);
+                        m_sceneGraph.RemoveScenePresence(agentID, alreadyCounted);
                         m_clientManager.Remove(agentID);
                         if (m_capsModule is not null)
                         {
@@ -5749,7 +5763,7 @@ Label_GroupsDone:
 
         public int GetRootNPCCount()
         {
-            return m_sceneGraph.GetRootAgentCount();
+            return m_sceneGraph.GetRootNPCCount();
         }
 
         public int GetChildAgentCount()
@@ -6536,6 +6550,10 @@ Environment.Exit(1);
 
         public void RegenerateMaptileAndReregister(object sender, ElapsedEventArgs e)
         {
+            // A closed scene has left the grid: registering it again would list a region that is not running.
+            if (m_timersClosed)
+                return;
+
             RegenerateMaptile();
 
             if (m_mapGenerationForceGC)
@@ -6552,8 +6570,17 @@ Environment.Exit(1);
             string error = GridService.RegisterRegion(RegionInfo.ScopeID, new GridRegion(RegionInfo));
             if (error != string.Empty)
                 throw new Exception(error);
-            if(m_generateMaptiles && m_mapGenerationTimerEnabled)
-                m_mapGenerationTimer.Start();
+            if (m_generateMaptiles && m_mapGenerationTimerEnabled && !m_timersClosed)
+            {
+                try
+                {
+                    m_mapGenerationTimer.Start();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The scene closed while this handler was running.
+                }
+            }
         }
 
         public void RegenerateMaptileAndReregisterInBackground()
@@ -6817,6 +6844,23 @@ Environment.Exit(1);
             return true;
         }
 
+        /// <summary>
+        /// Stops and disposes the timers a closed scene must not keep: the watchdog, the world map refresh (whose
+        /// handler registers the region with the grid again) and the restart-notify timer. Each timer holds a reference
+        /// to the scene through its Elapsed handler, so while one is armed the closed scene cannot be collected.
+        /// </summary>
+        private void CloseTimers()
+        {
+            m_timersClosed = true;
+
+            m_timerWatchdog.Stop();
+            m_timerWatchdog.Dispose();
+            m_mapGenerationTimer.Stop();
+            m_mapGenerationTimer.Dispose();
+            m_restartWaitTimer.Stop();
+            m_restartWaitTimer.Dispose();
+        }
+
         public void StartTimerWatchdog()
         {
             m_timerWatchdog.Interval = 1000;
@@ -6827,6 +6871,10 @@ Environment.Exit(1);
 
         public void TimerWatchdog(object sender, ElapsedEventArgs e)
         {
+            // The scene is closed: the handler has nothing to do. Its heartbeat check and health report are for a running scene.
+            if (m_timersClosed)
+                return;
+
             CheckHeartbeat();
 
             IEtcdModule etcd = RequestModuleInterface<IEtcdModule>();

@@ -30913,3 +30913,36 @@ empty-password check (owner OK needed).
 - opensim/opensim: opened #112 (final save) and #113 (unlink). #79 (FSAssets) got our content checks, repair and safe
   spool writes, and an answer to both reviewers. The test also found that #79 answered a really empty asset as missing; fixed there too. #82 and #85 wait there.
 - Aurora-Viewer/Aurora-Viewer#5320: both remaining Retrieve cases of the review fixed (fd321c202).
+
+## 2026-12-30 — opensim-master, Gloebit and sixteen fixes from Tranquillity
+
+- Merged opensim-master c4f120dd56 (3dc218cbdf). Gloebit refreshed to gloebit/master 867e50e777, unmodified (1f6f2865f6).
+- Ported from open Tranquillity pull requests, after finding the same fault in our code. By JohnLegionH unless named:
+  - #863 (Sara Payne) YEngine: a script whose turn came while it was suspended never went on after the resume.
+  - #864 (Sara Payne) job engines: a queued job waited behind a long one although a worker was free.
+  - #878 (KanikaBreed) YEngine: a state save that did not finish destroyed the script's last saved state.
+  - #879 a viewer with many unanswered packets kept the outgoing packet loop spinning.
+  - #880 a full save wrote unchanged contents again, and could miss a change made during the save.
+  - #881 three slow asset fetches held up all texture and mesh requests of the simulator.
+  - #884 a closed region kept timers running and could register itself with the grid again.
+  - #888 an avatar leaving could be taken off the count twice. #889 one whole linkset in a delink stopped the rest.
+  - #890 one failed sweep of temporary objects ended all later sweeps.
+  - #891 one missing neighbour stopped the other child connections being closed.
+  - #892 the NPC count was the count of everyone. #893 random telehub routing was overruled by the normal position.
+  - #894 a calling card was offered although none was made. #895 a refused crossing did not tell the viewer why.
+  - #898 the terrain heights of the four region corners were not blended on the map.
+- Effects of #892: people no longer use up the NPC limit, and `MaptileDeferIfAgentsPresent` now really waits until no
+  avatar is there. The region's avatar limit always worked, as it uses another count; `AFullRegionRefusesAnotherAvatar`
+  guards it.
+- Tests came along, fitted to our suite. Run without the fixes, 45 of 69 failed, at least one for each fix. The #881
+  tests do not compile without it, so that was not shown for it here.
+- Seen while testing: a YEngine script saying more than about ten things a second on public chat sleeps 2 seconds each
+  time. That is OpenSim's own limit, not a fault.
+- Test fixes: `SchedulerHarness.PumpUntilIdle` now waits a set time, as five 1 ms sleeps last 5 or 75 ms depending on the
+  Windows timer. Stopping any HTTP server ends the sending thread of all servers in the process
+  (`ContextTimeoutManager`), which broke the asset tests after another test; servers stop only at shutdown on a grid, so
+  the server code was left alone.
+- HomeworldZ findings read against ours: `&&` and `||` already have one level in both engines. `llList2Vector` and
+  `llList2Rot` convert a text element where Second Life gives zero (left, scripts may rely on it). Open, not reproduced:
+  a viewer with two event queue polls open could have an event answered to the old one.
+- Full suite: 7,283 passed, 2 skipped. With four parts at once, four timing tests failed that pass otherwise; run three.

@@ -567,13 +567,17 @@ public sealed class SchedulerHarness : IDisposable
         var exeDoWork = m_exe.GetType().GetMethod("DoWork");
         var until = DateTime.UtcNow + limit;
         int quiet = 0;
+        // Quiet for a time as well as for rounds: a 1 ms sleep takes 1 ms or 15 ms, whatever timer speed another program
+        // has asked Windows for, and llSay alone holds a script for about 15 ms.
+        var quietFor = System.Diagnostics.Stopwatch.StartNew();
         while (DateTime.UtcNow < until)
         {
             var l = loaderDoWork!.Invoke(m_loader, null);
             var e = exeDoWork!.Invoke(m_exe, null);
             bool busy = Pending(l) || Pending(e);
             quiet = busy || Engine.ObjectPostsInFlight > 0 || CompilesOutstanding > 0 ? 0 : quiet + 1;
-            if (quiet >= quietRounds) return true;
+            if (quiet == 0) quietFor.Restart();
+            if (quiet >= quietRounds && quietFor.ElapsedMilliseconds >= 15 * quietRounds) return true;
             if (!busy) System.Threading.Thread.Sleep(1);   // Quiet rounds still sleep, so a late delivery has time to land
         }
         return false;

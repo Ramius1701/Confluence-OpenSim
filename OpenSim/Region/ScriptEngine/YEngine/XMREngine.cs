@@ -1216,11 +1216,7 @@ namespace OpenSim.Region.ScriptEngine.Yengine
 
             // Write out the .state file with the <ScriptState ...>...</ScriptState> XML text
             string statePath = XMRInstance.GetStateFileName(m_ScriptBasePath, itemID);
-            using (FileStream ss = File.Create(statePath))
-            {
-                using (StreamWriter sw = new(ss))
-                    sw.Write(scriptStateN.OuterXml);
-            }
+            XMRInstance.WriteStateFile(statePath, scriptStateN.OuterXml);
 
             return true;
         }
@@ -1604,8 +1600,15 @@ namespace OpenSim.Region.ScriptEngine.Yengine
 
                 // Delete the .state file as any needed contents were fetched with GetXMLState()
                 // and stored on the database server.
-                string stateFileName = XMRInstance.GetStateFileName(m_ScriptBasePath, itemID);
-                File.Delete(stateFileName);
+                // One that cannot be deleted must not keep the rest of the script from being removed.
+                try
+                {
+                    instance.RemoveStateFile(m_ScriptBasePath, itemID);
+                }
+                catch(Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    m_log.ErrorFormat("[YEngine]: Cannot remove the saved state of {0} under {1}: {2}", itemID, m_ScriptBasePath, e.Message);
+                }
 
                 OnScriptRemoved?.Invoke(itemID);
 
@@ -1857,8 +1860,13 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                 // Its m_SuspendCount > 0.
                 // Don't put it on any queue and it won't run.
                 // Since it's not IDLE, even queuing an event won't start it.
+                // It may have been resumed since RunOne() looked, so check again.
                 case XMRInstState.SUSPENDED:
-                    inst.m_IState = XMRInstState.SUSPENDED;
+                    lock(inst.m_QueueLock)
+                    {
+                        inst.m_IState = XMRInstState.SUSPENDED;
+                        inst.WakeFromSuspended();
+                    }
                     break;
 
                 // It has been disposed of.
@@ -1994,10 +2002,21 @@ namespace OpenSim.Region.ScriptEngine.Yengine
 
             foreach(XMRInstance ins in instanceArray)
             {
-                // Don't save attachments
-                if(ins.m_Part.ParentGroup.IsAttachment)
-                    continue;
-                ins.GetExecutionState(new XmlDocument());
+                // A script that cannot be saved must not keep the ones after it from being saved.
+                try
+                {
+                    // Removed since the list was made, or an attachment: those are not saved
+                    SceneObjectPart part = ins.m_Part;
+                    if(part is null || part.ParentGroup.IsAttachment)
+                        continue;
+                    ins.GetExecutionState(new XmlDocument());
+                }
+                catch(Exception ex)
+                {
+                    // Removed while it was being saved
+                    if(TryGetInstance(ins.m_ItemID, out XMRInstance current) && ReferenceEquals(current, ins))
+                        m_log.Error($"[YEngine]: cannot save the state of {ins.m_ItemID}", ex);
+                }
             }
         }
 

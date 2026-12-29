@@ -531,7 +531,8 @@ namespace OpenSim.Region.ClientStack.LindenUDP
         /// UDPServer so we don't need to bother making this thread safe
         /// </remarks>
         ///
-        /// <returns>True if any packets were sent, otherwise false</returns>
+        /// <returns>True if any packets were sent, otherwise false. For a client stalled on ACKs, also true if a
+        /// cancelled resend was discarded, as another may be queued behind it.</returns>
         public bool DequeueOutgoing()
         {
             //if (m_deliverPackets == false) return false;
@@ -539,6 +540,7 @@ namespace OpenSim.Region.ClientStack.LindenUDP
             OutgoingPacket packet;
             DoubleLocklessQueue<OutgoingPacket> queue;
             bool packetSent = false;
+            bool resendDiscarded = false;
             ThrottleOutPacketTypeFlags emptyCategories = 0;
 
             //string queueDebugOutput = String.Empty; // Serious debug business
@@ -558,7 +560,10 @@ namespace OpenSim.Region.ClientStack.LindenUDP
                     }
                 }
                 else
+                {
                     m_nextPackets[0] = null;
+                    resendDiscarded = true;
+                }
             }
             else
             {
@@ -583,6 +588,8 @@ namespace OpenSim.Region.ClientStack.LindenUDP
                                 m_nextPackets[0] = packet;
                             }
                         }
+                        else
+                            resendDiscarded = true;
                     }
                 }
                 else
@@ -594,7 +601,8 @@ namespace OpenSim.Region.ClientStack.LindenUDP
             if(NeedAcks.Count() > 50)
             {
                 Interlocked.Increment(ref AckStalls);
-                return true;
+                // Only what really happened counts: the outbound loop sleeps after a pass with nothing sent.
+                return packetSent || resendDiscarded;
             }
 
             for (int i = 1; i < THROTTLE_CATEGORY_COUNT; i++)

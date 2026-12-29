@@ -30,6 +30,7 @@ using System.Text;
 using System.Collections.Generic;
 using System.Collections;
 using System.Reflection;
+using System.Threading;
 using System.Xml;
 using OpenMetaverse;
 using OpenMetaverse.StructuredData;
@@ -77,7 +78,23 @@ namespace OpenSim.Region.Framework.Scenes
         /// <summary>
         /// Tracks whether inventory has changed since the last persistent backup
         /// </summary>
-        internal bool HasInventoryChanged;
+        internal bool HasInventoryChanged
+        {
+            get => m_hasInventoryChanged;
+            set
+            {
+                // Counted before the flag is set, so that ClearInventoryChanged cannot lose a change made during a store.
+                if (value)
+                    Interlocked.Increment(ref m_changeCount);
+                m_hasInventoryChanged = value;
+            }
+        }
+        private volatile bool m_hasInventoryChanged;
+        private long m_changeCount;
+
+        // Set on the inventory of a backup copy: the live inventory, and its change count when the copy was taken.
+        private SceneObjectPartInventory m_copiedFrom;
+        private long m_copiedAtChange;
 
         /// <value>
         /// Inventory serial number
@@ -151,6 +168,32 @@ namespace OpenSim.Region.Framework.Scenes
                 }
                 disposed = true;
             }
+        }
+
+        /// <summary>
+        /// Record that this inventory is a copy of another, so that storing it also marks the other as stored.
+        /// Call before the items are copied: a change made after this call is then not taken as stored.
+        /// </summary>
+        internal void CopiedFrom(SceneObjectPartInventory source)
+        {
+            m_copiedFrom = source;
+            m_copiedAtChange = Interlocked.Read(ref source.m_changeCount);
+        }
+
+        /// <summary>
+        /// Clear the changed flag, unless the contents have changed since the given change count.
+        /// </summary>
+        private void ClearInventoryChanged(long changeCount)
+        {
+            if (Interlocked.Read(ref m_changeCount) != changeCount)
+                return;
+
+            m_hasInventoryChanged = false;
+            Interlocked.MemoryBarrier();
+
+            // A change that arrived between the check and the clear.
+            if (Interlocked.Read(ref m_changeCount) != changeCount)
+                m_hasInventoryChanged = true;
         }
 
         /// <summary>
@@ -1948,6 +1991,9 @@ namespace OpenSim.Region.Framework.Scenes
             {
                 m_items.LockItemsForRead(false);
             }
+
+            // Only now: had the store failed, the live prim's contents would still have to be written.
+            m_copiedFrom?.ClearInventoryChanged(m_copiedAtChange);
         }
 
         public class InventoryStringBuilder
@@ -2070,6 +2116,9 @@ namespace OpenSim.Region.Framework.Scenes
                 item.PermsMask = 0;
                 item.PermsGranter = UUID.Zero;
             }
+
+            if (m_items.Count > 0)
+                HasInventoryChanged = true;
         }
 
         public void ApplyGodPermissions(uint perms)
