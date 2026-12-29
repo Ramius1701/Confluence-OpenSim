@@ -30899,3 +30899,17 @@ empty-password check (owner OK needed).
   after `shutdown` (0.1 s) and after `region restart 3 exit`. After: 2 of 2 both ways, `shutdown` takes about 4 s.
 - Until it is live: run `backup` on a region before stopping or restarting it, also for the restart that installs it.
 - Not this: "Couldn't start script" at startup. There the script is still listed and its asset is missing.
+
+## 2026-12-30 — Build 950 live; asset store cleanup; upstream pull requests
+
+- Build 950 (e1529c28ae) is live in all seven running regions since 2026-12-29 23:29. Region G was stopped right after two
+  boxes were placed: the log shows "Persisting changed objects", and it came back with 45 objects instead of 43. Object
+  counts of the other regions did not go down. `backup` before a normal restart is no longer needed.
+- Errors since the start are the known ones: 32 missing scripts on Region D; one missing script and one broken mesh on
+  Region B.
+- Not proven live: the unlink fix on its own, as the final save would have kept the pieces too.
+- FSAssets: temporary files a crash left in the spool are deleted when Robust starts, once they are an hour old
+  (`DeleteOldSpoolTempFiles`). Tested with 19 scenarios on the real service with temporary folders and a stand-in database.
+- opensim/opensim: opened #112 (final save) and #113 (unlink). #79 (FSAssets) got our content checks, repair and safe
+  spool writes, and an answer to both reviewers. The test also found that #79 answered a really empty asset as missing; fixed there too. #82 and #85 wait there.
+- Aurora-Viewer/Aurora-Viewer#5320: both remaining Retrieve cases of the review fixed (fd321c202).

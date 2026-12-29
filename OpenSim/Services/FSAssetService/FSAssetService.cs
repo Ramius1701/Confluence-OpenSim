@@ -209,6 +209,8 @@ namespace OpenSim.Services.FSAssetService
                             });
                 }
 
+                DeleteOldSpoolTempFiles(spoolTmp);
+
                 if(m_WriterThread == null)
                 {
                     m_WriterThread = new Thread(Writer);
@@ -956,6 +958,25 @@ namespace OpenSim.Services.FSAssetService
                 try { File.Delete(partFile); } catch { /* the write's error is the one to report */ }
                 m_log.ErrorFormat("[FSASSETS]: Could not write {0} to the spool, the asset is not stored: {1}", spoolFile, e.Message);
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Deletes the temporary files a crash left in the spool. Only old ones: another instance may be writing one now.
+        /// </summary>
+        private static void DeleteOldSpoolTempFiles(string directory)
+        {
+            foreach (string file in Directory.GetFiles(directory, "*.tmp"))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddHours(-1))
+                        File.Delete(file);
+                }
+                catch (Exception e)
+                {
+                    m_log.WarnFormat("[FSASSETS]: Could not delete {0}: {1}", file, e.Message);
+                }
             }
         }
 
