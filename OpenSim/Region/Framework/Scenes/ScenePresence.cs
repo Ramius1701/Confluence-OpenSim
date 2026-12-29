@@ -327,6 +327,10 @@ namespace OpenSim.Region.Framework.Scenes
         private Vector3 m_lastSize = new(0.45f, 0.6f, 1.9f);
         private int NeedInitialData = 1;
 
+        // [Confluence] When to send the looks of the others here a second time, in Util.GetTimeStampMS(); 0 for no more.
+        private const double ResendOthersAppearanceDelayMS = 10000;
+        private double m_resendOthersAppearanceTime;
+
         private int m_userFlags;
         public int UserFlags
         {
@@ -4055,6 +4059,12 @@ namespace OpenSim.Region.Framework.Scenes
                 return;
             }
 
+            if (m_resendOthersAppearanceTime > 0 && Util.GetTimeStampMS() >= m_resendOthersAppearanceTime)
+            {
+                m_resendOthersAppearanceTime = 0;
+                SendOtherAgentsAppearanceToMe();
+            }
+
             if (IsChildAgent || IsInTransit)
                 return;
 
@@ -4417,6 +4427,32 @@ namespace OpenSim.Region.Framework.Scenes
                 p.SendAppearanceToAgentNF(this);
                 p.SendAnimPackToAgentNF(this);
                 p.SendAttachmentsToAgentNF(this);
+                count++;
+            });
+
+            if (count > 0 && !IsNPC)
+                m_resendOthersAppearanceTime = Util.GetTimeStampMS() + ResendOthersAppearanceDelayMS;
+
+            m_scene.StatsReporter.AddAgentUpdates(count);
+        }
+
+        /// <summary>
+        /// [Confluence] Send the looks of all other root agents to this agent once more, some seconds after its arrival.
+        /// </summary>
+        /// <remarks>
+        /// An avatar and its look go out as separate packets. When the first is lost and sent again, the look arrives
+        /// before the avatar it belongs to: the viewer drops it ("avatar_appearance sent for unknown avatar") but has
+        /// acknowledged it, so it never came again and that avatar stayed a cloud until its look changed.
+        /// </remarks>
+        private void SendOtherAgentsAppearanceToMe()
+        {
+            int count = 0;
+            m_scene.ForEachRootScenePresence(delegate(ScenePresence p)
+            {
+                if (p.UUID.Equals(UUID) || p.IsDeleted)
+                    return;
+
+                p.SendAppearanceToAgent(this);
                 count++;
             });
 

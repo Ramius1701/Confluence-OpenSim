@@ -30862,3 +30862,19 @@ empty-password check (owner OK needed).
 - Checked on the private test copy (SQLite): every tab, sort, page and rating, names kept out, Clear as admin and as
   visitor, viewer, browser and phone looks, 118 addresses without a server error, 10 related tests. Not yet tried on
   MySQL or in Firestorm itself.
+- 8c831af249 (Build 948) is live and checked on MySQL: 16 addresses, no warnings in the log.
+
+## 2026-12-29 — An avatar that stayed a cloud for a newcomer
+
+- Resident 2 logged in on Region J and saw another resident, who had been there for 20 minutes, as a cloud for over an
+  hour. The region had that resident's full look and all baked textures were in the asset cache. `appearance send` on the
+  region cleared it at once.
+- Cause: a region tells a newcomer about each avatar and, in a separate packet, its look, once. Firestorm drops a look
+  that arrives before its avatar ("avatar_appearance sent for unknown avatar") but has acknowledged it. A lost avatar
+  packet, sent again a moment later, is enough. That it was this order is the likely explanation, not read from the
+  newcomer's viewer log.
+- Not ours: the routine is the same in opensim-master (2014) and Tranquillity. OpenSim used to resend all looks every
+  minute; that was removed in 2017 (c8b3925085), although `ResendAppearanceUpdates` is still in OpenSimDefaults.ini, where
+  nothing reads it.
+- Fix: the newcomer gets the others' looks once more, 10 seconds after the first time (`ScenePresence`,
+  `SendOtherAgentsAppearanceToMe`). Tests: `ResendOthersAppearanceTests`.
