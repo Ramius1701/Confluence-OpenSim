@@ -30878,3 +30878,24 @@ empty-password check (owner OK needed).
   nothing reads it.
 - Fix: the newcomer gets the others' looks once more, 10 seconds after the first time (`ScenePresence`,
   `SendOtherAgentsAppearanceToMe`). Tests: `ResendOthersAppearanceTests`.
+- b6be06b229 (Build 949) is live in the seven running regions.
+
+## 2026-12-29 — Prims and scripts lost at region restarts
+
+- After the Build 949 restarts the owner found gaps on Region J. Two paving tiles were in the backup of 12-27 00:15 and
+  not in that of 12-28 12:03, with three restarts between; nothing in the log. That these faults took them is the likely
+  explanation, not proven.
+- Fault 1, final save never reached: `OpenSimBackground.Shutdown` let the main thread go before `base.Shutdown()`. The
+  process ended with it, before `Scene.Close` saved changed objects. In opensim-master since 2008 and in Tranquillity, but
+  it only bites a region started with `-background=true` that is shut down. Our WebUI starts regions that way (August
+  2026) and since e23a37bb48 (2026-10-11) its restarts end the process, so every WebUI restart or stop could lose the
+  changes not yet saved. The restart logs since 12-25 that were read all lack "Persisting changed objects".
+- Fault 2, unlinking: `SceneGraph.DelinkObjects` deletes the whole linkset and its contents from the database and left the
+  pieces to a later backup, a minute to twenty later. In opensim-master since 2010 and in Tranquillity. Together with
+  fault 1 a restart lost the pieces altogether.
+- Fixes: the main thread is let go when the shutdown is done; unlinked pieces are written back at once
+  (`UnlinkIsSavedAtOnceTests`).
+- Tested on a private SQLite region through `/consoleweb`: two objects loaded, region stopped at once. Before: 0 of 2 left
+  after `shutdown` (0.1 s) and after `region restart 3 exit`. After: 2 of 2 both ways, `shutdown` takes about 4 s.
+- Until it is live: run `backup` on a region before stopping or restarting it, also for the restart that installs it.
+- Not this: "Couldn't start script" at startup. There the script is still listed and its asset is missing.

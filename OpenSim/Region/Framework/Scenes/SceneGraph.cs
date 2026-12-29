@@ -2055,6 +2055,7 @@ namespace OpenSim.Region.Framework.Scenes
             List<SceneObjectPart> childParts = new();
             List<SceneObjectPart> rootParts = new();
             List<SceneObjectGroup> affectedGroups = new();
+            List<SceneObjectPart> affectedParts = new();
             // Look them all up in one go, since that is comparatively expensive
             //
             Monitor.Enter(m_linkLock);
@@ -2071,6 +2072,7 @@ namespace OpenSim.Region.Framework.Scenes
                     if (!affectedGroups.Contains(parentSOG))
                     {
                         affectedGroups.Add(parentSOG);
+                        affectedParts.AddRange(parentSOG.Parts);
                         if(parentSOG.RootPart.PhysActor is not null)
                             parentSOG.RootPart.PhysActor.Building = true;
                     }
@@ -2164,6 +2166,17 @@ namespace OpenSim.Region.Framework.Scenes
                     g.TriggerScriptChangedEvent(Changed.LINK);
                     g.HasGroupChanged = true; // Persist
                     g.ScheduleGroupForFullUpdate();
+                }
+
+                // [Confluence] Write every piece back now. RemoveObject took all of them and their contents out of the
+                // database, and the normal backup comes a minute to twenty later: a region that stopped before it lost
+                // them all.
+                HashSet<SceneObjectGroup> pieces = new();
+                foreach (SceneObjectPart part in affectedParts)
+                {
+                    SceneObjectGroup piece = part.ParentGroup;
+                    if (piece is not null && !piece.IsDeleted && pieces.Add(piece))
+                        m_parentScene.ForceSceneObjectBackup(piece);
                 }
             }
             finally

@@ -66,9 +66,19 @@ namespace OpenSim
         /// </summary>
         public override void Shutdown()
         {
-            WorldHasComeToAnEnd.Set();
             m_log.Info("[OPENSIM MAIN]: World has come to an end");
-            base.Shutdown();
+
+            // [Confluence] Let the main thread go only when the shutdown is done. It returns from Main at once and the
+            // process ends with it, as the thread running this is a background one: set first, the regions never got to
+            // their final save of changed objects and script states.
+            try
+            {
+                base.Shutdown();
+            }
+            finally
+            {
+                WorldHasComeToAnEnd.Set();
+            }
         }
     }
 }
