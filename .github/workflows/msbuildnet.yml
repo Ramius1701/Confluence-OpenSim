@@ -39,6 +39,7 @@ jobs:
           files: LastDotNetBuild.zip
 
     - name: report push to irc if from main OpenSim repository
+      timeout-minutes: 2
       if: github.event_name == 'push' && github.repository_owner == 'opensim'
       uses: rectalogic/notify-irc@v1
       with:
@@ -51,6 +52,7 @@ jobs:
           dotnet compile: ${{ steps.build.conclusion }}
 
     - name: manual report to irc if from main OpenSim repository
+      timeout-minutes: 2	
       if: github.event_name == 'workflow_dispatch' && github.repository_owner == 'opensim'
       uses: rectalogic/notify-irc@v1
       with:

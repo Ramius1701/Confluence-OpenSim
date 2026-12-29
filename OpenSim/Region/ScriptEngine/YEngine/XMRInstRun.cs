@@ -26,6 +26,7 @@
  */
 
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Collections.Generic;
 using System.Text;
@@ -163,7 +164,7 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                                 {
                                     EventParams evt2 = lln2.Value;
                                     m_eventCodeMap.TryGetValue(evt2.EventName, out ScriptEventCode evc2);
-                                    if((evc2 != ScriptEventCode.state_entry) && (evc2 != ScriptEventCode.attach))
+                                    if ((evc2 != ScriptEventCode.state_entry) && (evc2 != ScriptEventCode.attach))
                                         break;
                                 }
                                 if(lln2 is null)
@@ -557,9 +558,9 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                 //m_RunOnePhase = "resetting...";
                 ResetLocked("HandleScriptResetException");
             }
-            else if (e is OutOfHeapException)
+            else if (e is OutOfHeapException || e is OutOfStackException)
             {
-                // Some general script error.
+                // Script used up its memory.
                 SendScriptErrorMessage(e, curevent);
             }
             else if (e is ScriptException)
@@ -621,39 +622,19 @@ namespace OpenSim.Region.ScriptEngine.Yengine
 
         private void SendScriptErrorMessage(Exception e, ScriptEventCode ev)
         {
-            StringBuilder msg = new();
-            bool toowner = false;
-            msg.Append("YEngine: ");
-            string evMessage = null;
-            if (e is not null && !string.IsNullOrEmpty(e.Message))
+            bool toowner = e is OutOfHeapException || e is OutOfStackException;
+            string desc;
+            if (e.Message is not null && e.Message.StartsWith("(OWNER)"))
             {
-                evMessage = e.Message;
-                if (evMessage.StartsWith("(OWNER)"))
-                {
-                    evMessage = evMessage[7..];
-                    toowner = true;
-                }
-                if (e is OutOfHeapException)
-                    evMessage = "OutOfHeap: " + evMessage;
-                msg.Append(evMessage);
+                desc = DescribeScriptError(e, e.Message[7..]);
+                toowner = true;
             }
+            else
+                desc = DescribeScriptError(e, e.Message);
 
-            msg.Append(" (script: ");
-            msg.Append(m_Item.Name);
-            msg.Append(" event: ");
-            msg.Append(ev.ToString());
-            msg.Append(" primID: ");
-            msg.Append(m_Part.UUID.ToString());
-            msg.Append(" at: <");
             Vector3 pos = m_Part.AbsolutePosition;
-            msg.Append((int)Math.Floor(pos.X));
-            msg.Append(',');
-            msg.Append((int)Math.Floor(pos.Y));
-            msg.Append(',');
-            msg.Append((int)Math.Floor(pos.Z));
-            msg.Append(">) Script must be Reset to re-enable.\n");
+            string msgst = $"{desc} (at <{pos.X:0.0}, {pos.Y:0.0}, {pos.Z:0.0}>)\n";
 
-            string msgst = msg.ToString();
             if (msgst.Length > 1000)
                 msgst = msgst[..1000];
 
@@ -661,7 +642,7 @@ namespace OpenSim.Region.ScriptEngine.Yengine
             {
                 ScenePresence sp = m_Engine.World.GetScenePresence(m_Part.OwnerID);
                 if (sp != null && !sp.IsNPC)
-                    m_Engine.World.SimChatToAgent(m_Part.OwnerID, Utils.StringToBytes(msgst), 0x7FFFFFFF, m_Part.AbsolutePosition,
+                    m_Engine.World.SimChatToAgent(m_Part.OwnerID, Utils.StringToBytes(msgst), 0x7FFFFFFF, pos,
                                                            m_Part.Name, m_Part.UUID, false);
             }
             else
@@ -670,8 +651,8 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                                                            m_Part.AbsolutePosition,
                                                            m_Part.Name, m_Part.UUID, false);
             m_log.Debug(string.Format(
-                "[SCRIPT ERROR]: {0} (at event {1}, part {2} {3} at {4} in {5}",
-                (string.IsNullOrEmpty(evMessage) ? "" : evMessage),
+                "[SCRIPT ERROR]: {0} (at event {1}, part {2} {3} at {4} in {5})",
+                desc,
                 ev.ToString(),
                 m_Part.Name,
                 m_Part.UUID,
@@ -682,68 +663,91 @@ namespace OpenSim.Region.ScriptEngine.Yengine
         }
 
         /**
-         * @brief There was an exception running script event handler.
+         * @brief There was an unexpected exception running script event handler.
          *        Display error message and disable script (in a way
          *        that the script can be reset to be restarted).
          */
         private void SendErrorMessage(Exception e)
         {
-            StringBuilder msg = new();
+            string description = DescribeScriptError(e, e.Message);
 
-            msg.Append("[YEngine]: Exception while running ");
-            msg.Append(m_ItemID);
-            msg.Append('\n');
-
-             // Add exception message.
-            string des = e.Message;
-            des = (des is null) ? "" : (": " + des);
-            msg.Append(e.GetType().Name + des + "\n");
-
-             // Tell script owner what to do.
-            msg.Append("Prim: <");
-            msg.Append(m_Part.Name);
-            msg.Append(">, Script: <");
-            msg.Append(m_Item.Name);
-            msg.Append(">, Location: ");
-            msg.Append(m_Engine.World.RegionInfo.RegionName);
-            msg.Append(" <");
-            Vector3 pos = m_Part.AbsolutePosition;
-            msg.Append((int)Math.Floor(pos.X));
-            msg.Append(',');
-            msg.Append((int)Math.Floor(pos.Y));
-            msg.Append(',');
-            msg.Append((int)Math.Floor(pos.Z));
-            msg.Append(">\nScript must be Reset to re-enable.\n");
-
-             // Display full exception message in log.
-            m_log.Info(msg.ToString() + XMRExceptionStackString(e), e);
-
-             // Give script owner the stack dump.
-            msg.Append(XMRExceptionStackString(e));
-
-             // Send error message to owner.
-             // Suppress internal code stack trace lines.
-            string msgst = msg.ToString();
-            if(!msgst.EndsWith("\n"))
-                msgst += '\n';
-            int j = 0;
-            for(int i = 0; (i = msgst.IndexOf('\n', i)) >= 0; j = ++i)
-            {
-                string line = msgst[j..i];
-                if(line.StartsWith("at "))
-                {
-                    if(line.StartsWith("at (wrapper"))
-                        continue;  // at (wrapper ...
-                    int k = line.LastIndexOf(".cs:");  // ... .cs:linenumber
-                    if(Int32.TryParse(line.AsSpan(k + 4), out _))
-                        continue;
-                }
-                this.llOwnerSay(line);
-            }
+             // The stack dump is only useful to developers, so it goes to the log
+             // and the script owner just gets the description.
+            m_log.Info($"[YEngine]: {description} (item {m_ItemID}, part {m_Part.Name} {m_Part.UUID} at {m_Part.AbsolutePosition} in {m_Engine.World.RegionInfo.RegionName})\n{ShortStackString(e)}");
+            llOwnerSay(description);
 
             // Say script is sleeping for a very long time.
             // Reset() is able to cancel this sleeping.
             m_SleepUntil = DateTime.MaxValue;
+        }
+
+        /**
+         * @brief Explain to whoever wrote the script why and where it stopped.
+         */
+        private string DescribeScriptError(Exception e, string message)
+        {
+            string reason;
+            if (e is OutOfStackException)
+                reason = "too many function calls were waiting inside each other. This usually means a function keeps calling itself and never stops";
+            else if (e is OutOfHeapException)
+                reason = $"it ran out of memory (the limit is {heapLimit / 1024} KB). This usually means a list or string keeps growing";
+            else if (e is DivideByZeroException || (message is not null && message.StartsWith("Division by Zero")))
+                reason = "it divided by zero. Check that the number after / or % is not 0";
+            else if (e is ScriptException)
+                reason = string.IsNullOrEmpty(message) ? "of an unknown script error" : message;
+            else
+                reason = "of an unexpected error, " + e.GetType().Name + ": " + message;
+
+            string where = FindScriptFunction(e);
+            return $"Script \"{m_Item.Name}\" stopped{where} because {reason}. To run it again, fix and save it, or reset it.";
+        }
+
+        /**
+         * @brief Say which part of the script was running when an exception was thrown.
+         *        The .NET runtime does not give line numbers for dynamic methods, but does name them.
+         * @returns text to go after "stopped", eg, " in the function split()", empty if not known
+         */
+        private string FindScriptFunction(Exception e)
+        {
+            foreach (StackFrame frame in new StackTrace(e, false).GetFrames())
+            {
+                string name = frame?.GetMethod()?.Name;
+                if (name is null || !m_ObjCode.scriptSrcLocss.ContainsKey(name))
+                    continue;
+
+                if (name.StartsWith('$'))
+                    return " while setting its global variables";
+
+                // script functions are named like split(integer,integer) and event handlers like default timer
+                int paren = name.IndexOf('(');
+                if (paren >= 0)
+                    return $" in the function {name[..paren]}()";
+                int space = name.IndexOf(' ');
+                return $" in the {name[(space + 1)..]} event of state {name[..Math.Max(space, 0)]}";
+            }
+            return string.Empty;
+        }
+
+        /**
+         * @brief Get the start of an exception's stack dump, as runaway recursion makes very long ones.
+         */
+        private string ShortStackString(Exception e)
+        {
+            const int maxLines = 30;
+            if (e.StackTrace is null)
+                return string.Empty;
+            int i = 0;
+            int indx = 0;
+            while ((indx = e.StackTrace.IndexOf('\n', indx)) >= 0)
+            {
+                i++;
+                if (i >= maxLines || indx == e.StackTrace.Length - 1)
+                    break;
+                indx++;
+            }
+            if (i < maxLines || indx == e.StackTrace.Length - 1)
+                return e.StackTrace;
+            return e.StackTrace[..indx] + "...\n";
         }
 
         /**
@@ -814,9 +818,9 @@ namespace OpenSim.Region.ScriptEngine.Yengine
                     }
                     goto checkstate;
 
-                 // It was just removed from the sleep queue and is about to be put
-                 // on the yield queue (ie, is being woken up).
-                 // Let that thread complete transition and try again.
+                // It was just removed from the sleep queue and is about to be put
+                // on the yield queue (ie, is being woken up).
+                // Let that thread complete transition and try again.
                 case XMRInstState.REMDFROMSLPQ:
                     Sleep(10);
                     goto checkstate;
