@@ -1055,6 +1055,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                     case BasePath + "/admin/oar-save":
                         HandleAdminOarSave(request, response);
                         break;
+                    case BasePath + "/admin/oar-status":
+                        HandleOarStatus(request, response, true);
+                        break;
                     case BasePath + "/admin/abuse-reports":
                         HandleAdminAbuseReports(request, response);
                         break;
@@ -1274,6 +1277,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                         break;
                     case BasePath + "/myregions/oar-save":
                         HandleMyRegionsOarSave(request, response);
+                        break;
+                    case BasePath + "/myregions/oar-status":
+                        HandleOarStatus(request, response, false);
                         break;
                     case BasePath + "/myregions/restart":
                         HandleMyRegionsRestart(request, response);
@@ -8561,6 +8567,11 @@ namespace OpenSim.Server.Handlers.WebInterface
                     // seconds of page-load time on a page full of down regions.
                     HashSet<UUID> onlineRegionIDs = new HashSet<UUID>(
                             FilterOnlineRegions(pageRegions).ConvertAll(r => r.RegionID));
+                    foreach (GridRegion region in pageRegions)
+                    {
+                        if (onlineRegionIDs.Contains(region.RegionID))
+                            AppendOarStatus(rows, region);
+                    }
                     rows.Append("<table><tr><th>Region</th><th>Location</th><th>Online</th><th>Hypergrid</th><th>Currency</th><th>Actions</th><th>Group Auto-Invite</th></tr>");
                     foreach (GridRegion region in pageRegions)
                     {
@@ -8635,6 +8646,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                         rows.Append("</form></td></tr>");
                     }
                     rows.Append("</table>");
+                    rows.Append(OarStatusScript("/admin/oar-status"));
 
                     if (totalPages > 1)
                     {
@@ -12884,27 +12896,174 @@ namespace OpenSim.Server.Handlers.WebInterface
                     GridRegion region = m_GridService.GetRegionByUUID(UUID.Zero, regionID);
                     if (region != null && !string.IsNullOrEmpty(region.ServerURI))
                     {
-                        try
-                        {
-                            string url = region.ServerURI + "OAR/Save/" + region.RegionHandle;
-                            using (System.Net.Http.HttpClient client = new System.Net.Http.HttpClient())
-                            {
-                                client.Timeout = TimeSpan.FromSeconds(10);
-                                var result = client.PostAsync(url, new System.Net.Http.StringContent(string.Empty)).GetAwaiter().GetResult();
-                                message = result.IsSuccessStatusCode
-                                        ? "OAR backup queued for " + region.RegionName + "."
-                                        : "Region " + region.RegionName + " responded with " + (int)result.StatusCode + ".";
-                            }
-                        }
-                        catch (Exception e)
-                        {
-                            message = "Could not reach " + region.RegionName + ": " + e.Message;
-                        }
+                        message = RequestOarSave(region);
                     }
                 }
             }
 
             response.Redirect(BasePath + "/admin/regions?message=" + Uri.EscapeDataString(message), HttpStatusCode.Redirect);
+        }
+
+        // Asks a region to save an OAR; it answers at once and saves in the background.
+        private string RequestOarSave(GridRegion region)
+        {
+            if (string.IsNullOrEmpty(m_webConsoleSecret))
+                return "Backups from this site need [WebConsole] SharedSecret in the grid's configuration.";
+            // The same address as RunRegionConsoleCommand, as the secret goes with it.
+            if (!Uri.TryCreate(region.ServerURI, UriKind.Absolute, out Uri uri))
+                return "Could not reach " + region.RegionName + ".";
+
+            try
+            {
+                using System.Net.Http.HttpClient client = new System.Net.Http.HttpClient();
+                client.Timeout = TimeSpan.FromSeconds(10);
+                client.DefaultRequestHeaders.Add("X-Console-Secret", m_webConsoleSecret);
+                using var result = client.PostAsync("http://127.0.0.1:" + uri.Port + "/OAR/Save/" + region.RegionHandle,
+                        new System.Net.Http.StringContent(string.Empty)).GetAwaiter().GetResult();
+                if (result.StatusCode == HttpStatusCode.Conflict)
+                    return "A backup of " + region.RegionName + " is already running.";
+                if (result.StatusCode == HttpStatusCode.Forbidden)
+                    return region.RegionName + " refused the backup: its [WebConsole] section must be enabled, with the same SharedSecret as the grid's.";
+                return result.IsSuccessStatusCode
+                        ? "Backup started for " + region.RegionName + "."
+                        : "Region " + region.RegionName + " responded with " + (int)result.StatusCode + ".";
+            }
+            catch (Exception e)
+            {
+                m_log.WarnFormat("[WEBINTERFACE]: OAR save request to {0} failed: {1}", region.RegionName, e.Message);
+                return "Could not reach " + region.RegionName + ".";
+            }
+        }
+
+        // One line for a region's last backup, hidden until there is one.
+        private static void AppendOarStatus(StringBuilder sb, GridRegion region)
+        {
+            sb.Append("<p class=\"news-meta oar-status\" role=\"status\" data-region=\"").Append(region.RegionID)
+                .Append("\" data-name=\"").Append(Html(region.RegionName))
+                .Append("\" style=\"display:none;overflow-wrap:anywhere;\"></p>");
+        }
+
+        // Fills the status lines of AppendOarStatus, one region after another, and asks again every 3 seconds while a
+        // backup runs. A region that restarts forgets its backup, so a running one that disappears has no known result.
+        private static string OarStatusScript(string path)
+        {
+            return "<script>(function(){" +
+                "function show(el,cls,text){el.style.display='';el.textContent=el.dataset.name+' ';" +
+                "var p=document.createElement('span');p.className='pill '+cls;p.textContent=text.label;el.appendChild(p);" +
+                "var when=text.ended?' '+new Date(Number(text.ended)).toLocaleString():'';" +
+                "el.appendChild(document.createTextNode(when+(text.detail?' '+text.detail:'')));}" +
+                "function check(el){return fetch('" + BasePath + path + "?region='+el.dataset.region,{cache:'no-store'})" +
+                ".then(function(r){if(!r.ok)throw 0;return r.json();})" +
+                ".then(function(d){" +
+                "if(d.state==='running'){el.dataset.running='1';show(el,'pill-no',d);again(el);}" +
+                "else if(d.state==='none'){if(el.dataset.running)show(el,'pill-warn',{label:'Backup result unknown'," +
+                "detail:'The region restarted before it finished. Start it again.'});el.dataset.running='';}" +
+                "else{el.dataset.running='';show(el,d.state==='finished'?'pill-yes':'pill-warn',d);}})" +
+                ".catch(function(){if(el.dataset.running)again(el);});}" +
+                "function again(el){setTimeout(function(){check(el);},3000);}" +
+                "var all=Array.prototype.slice.call(document.querySelectorAll('.oar-status'));" +
+                "all.reduce(function(p,el){return p.then(function(){return check(el);});},Promise.resolve());" +
+                "}());</script>";
+        }
+
+        // JSON for OarStatusScript. A region that cannot be asked gives 502, and the page then shows nothing new.
+        private void HandleOarStatus(IOSHttpRequest request, IOSHttpResponse response, bool admin)
+        {
+            WebSession session = GetSession(request);
+            if (session == null || (admin && !session.IsAdmin)
+                || !UUID.TryParse(request.QueryString.Get("region") ?? string.Empty, out UUID regionID))
+            {
+                response.StatusCode = (int)HttpStatusCode.Forbidden;
+                return;
+            }
+
+            GridRegion region = admin ? m_GridService?.GetRegionByUUID(UUID.Zero, regionID) : GetOwnedRegionOrNull(session, regionID);
+            if (region == null)
+            {
+                response.StatusCode = (int)HttpStatusCode.NotFound;
+                return;
+            }
+
+            // The same address as RunRegionConsoleCommand, as the secret goes with it.
+            if (string.IsNullOrEmpty(m_webConsoleSecret) || !Uri.TryCreate(region.ServerURI, UriKind.Absolute, out Uri uri))
+            {
+                response.StatusCode = (int)HttpStatusCode.BadGateway;
+                return;
+            }
+
+            OSDMap status;
+            try
+            {
+                using System.Net.Http.HttpClient client = new System.Net.Http.HttpClient();
+                client.Timeout = TimeSpan.FromSeconds(5);
+                client.DefaultRequestHeaders.Add("X-Console-Secret", m_webConsoleSecret);
+                string json = client.GetStringAsync("http://127.0.0.1:" + uri.Port + "/OAR/Status/" + region.RegionHandle)
+                        .GetAwaiter().GetResult();
+                status = OSDParser.DeserializeJson(json) as OSDMap;
+            }
+            catch (Exception e)
+            {
+                m_log.DebugFormat("[WEBINTERFACE]: No OAR status from {0}: {1}", region.RegionName, e.Message);
+                status = null;
+            }
+
+            if (status == null)
+            {
+                response.StatusCode = (int)HttpStatusCode.BadGateway;
+                return;
+            }
+
+            response.ContentType = "application/json";
+            response.AddHeader("Cache-Control", "no-store");
+            response.RawBuffer = Encoding.UTF8.GetBytes(OSDParser.SerializeJsonString(OarStatusForPage(status, admin)));
+        }
+
+        /// <summary>
+        /// What the page shows of a region's OAR status. Only grid admins see the server's folder and the text of an error,
+        /// which can hold paths of the server.
+        /// </summary>
+        public static OSDMap OarStatusForPage(OSDMap status, bool admin)
+        {
+            string state = status["state"].AsString();
+            OSDMap page = new OSDMap { ["state"] = state };
+            string error = status["error"].AsString();
+            string path = status["path"].AsString();
+            string file = path.Substring(path.LastIndexOfAny(new[] { '/', '\\' }) + 1);
+
+            switch (state)
+            {
+                case "running":
+                    page["label"] = "Backing up...";
+                    page["detail"] = "You can leave this page; the backup goes on.";
+                    return page;
+                case "failed":
+                    page["label"] = "Backup failed";
+                    page["detail"] = admin ? error : "Nothing was saved. Ask the grid staff for help.";
+                    break;
+                case "finished":
+                case "incomplete":
+                    page["label"] = state == "finished" ? "Backup finished" : "Backup incomplete";
+                    long.TryParse(status["bytes"].AsString(), out long bytes);
+                    StringBuilder detail = new StringBuilder();
+                    if (state == "incomplete")
+                        detail.Append(error.Length > 0 ? char.ToUpperInvariant(error[0]) + error.Substring(1) : "Some assets were left out")
+                            .Append(". ");
+                    detail.Append(admin ? path : file).Append(", ")
+                        .Append((bytes / 1048576.0).ToString("N1", CultureInfo.InvariantCulture)).Append(" MB, ")
+                        .Append(status["assets"].AsInteger().ToString("N0", CultureInfo.InvariantCulture)).Append(" assets.");
+                    int missing = status["missing"].AsInteger();
+                    if (missing > 0)
+                        detail.Append(' ').Append(missing.ToString("N0", CultureInfo.InvariantCulture))
+                            .Append(" references were missing, damaged or not assets.");
+                    page["detail"] = detail.ToString();
+                    break;
+                default:
+                    page["state"] = "none";
+                    return page;
+            }
+
+            page["ended"] = status["ended"].AsString();
+            return page;
         }
 
         #region Self-service region owner OAR backup/restore
@@ -12951,12 +13110,14 @@ namespace OpenSim.Server.Handlers.WebInterface
                 // for any resident owning more than a couple of regions.
                 // The backup/restore explanation now appears once, above
                 // the table, rather than duplicated on every row.
-                rows.Append("<p class=\"news-meta\">Backups save to each region's configured OAR folder on the server (same as autobackup) - ")
-                    .Append("restoring from a browser-uploaded OAR isn't offered here. No OpenSim web UI this project has checked against ")
+                rows.Append("<p class=\"news-meta\">Backups save to a folder on the server; the button shows when yours is finished, and grid staff can give you a copy. ")
+                    .Append("Restoring from a browser-uploaded OAR isn't offered here. No OpenSim web UI this project has checked against ")
                     .Append("(including WhiteCore-Dev's) offers browser-based OAR restore either, and relaying a whole region archive through ")
                     .Append("a public-facing reverse proxy has real, environment-dependent failure modes (body size limits, read timeouts) ")
                     .Append("that a self-service page can't fix on its own. Restore an OAR from the region's own console instead.</p>");
 
+                foreach (GridRegion region in ownedRegions)
+                    AppendOarStatus(rows, region);
                 rows.Append("<table><tr><th>Region</th><th>Status</th><th>Location</th><th>Currency</th><th>Actions</th><th>Group Auto-Invite</th><th>Concierge</th><th>Weather</th></tr>");
                 foreach (GridRegion region in ownedRegions)
                 {
@@ -12999,6 +13160,7 @@ namespace OpenSim.Server.Handlers.WebInterface
                         .Append(Html(WeatherSummary(region.RegionID))).Append("</a></td></tr>");
                 }
                 rows.Append("</table>");
+                rows.Append(OarStatusScript("/myregions/oar-status"));
             }
 
             string message = string.Empty;
@@ -13068,38 +13230,9 @@ namespace OpenSim.Server.Handlers.WebInterface
                     GridRegion region = GetOwnedRegionOrNull(session, regionID);
                     if (region != null && !string.IsNullOrEmpty(region.ServerURI))
                     {
-                        // Fire-and-forget, not a blocking wait for the
-                        // region to respond - this message already claims
-                        // "queued", but the old code actually blocked the
-                        // whole request on client.PostAsync(...).GetAwaiter()
-                        // .GetResult() first. Harmless for a same-host Save
-                        // (empty body, fast), but the identical pattern on
-                        // HandleMyRegionsOarLoad below - relaying an entire
-                        // uploaded OAR file synchronously - is what produced
-                        // a real live 502 (external reverse proxy read
-                        // timeout) once an actual OAR was involved. Fixed
-                        // both the same way for consistency.
-                        string url = region.ServerURI + "OAR/Save/" + region.RegionHandle;
-                        string regionName = region.RegionName;
-                        Util.FireAndForget(
-                            o =>
-                            {
-                                try
-                                {
-                                    using System.Net.Http.HttpClient client = new System.Net.Http.HttpClient();
-                                    client.Timeout = TimeSpan.FromSeconds(30);
-                                    var result = client.PostAsync(url, new System.Net.Http.StringContent(string.Empty)).GetAwaiter().GetResult();
-                                    if (!result.IsSuccessStatusCode)
-                                        m_log.WarnFormat("[WEBINTERFACE]: OAR save request to {0} responded with {1}.", regionName, (int)result.StatusCode);
-                                }
-                                catch (Exception e)
-                                {
-                                    m_log.WarnFormat("[WEBINTERFACE]: OAR save request to {0} failed: {1}", regionName, e.Message);
-                                }
-                            },
-                            null, "MyRegionsOarSave", false);
-
-                        message = "Backup queued for " + region.RegionName + ".";
+                        // Waits for the region's answer, which comes before the backup itself starts, so that the page
+                        // shows this backup and not the one before it.
+                        message = RequestOarSave(region);
                     }
                 }
             }

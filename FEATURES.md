@@ -163,7 +163,7 @@ alongside the existing support-ticket system.
   out about a proposal or a breakup only by happening to notice their
   own profile changed.
 - Transaction history, classifieds/events management.
-- My Regions — estate-owner region management (OAR backup, restart,
+- My Regions — estate-owner region management (OAR backup that shows when it is finished or failed, restart,
   full estate settings/access-list editing) for any resident who owns
   one, not just admins, in a compact per-region table. Includes a
   self-service currency-module picker: an owner can switch their own

@@ -101,6 +101,18 @@ namespace OpenSim.Region.CoreModules.World.Archiver
 
         protected Dictionary<string, object> m_options;
 
+        /// <summary>Assets written to the archive.</summary>
+        protected internal int SavedCount { get { return m_foundAssetUuids.Count; } }
+
+        /// <summary>References that were not found, were damaged or were never assets.</summary>
+        protected internal int MissingCount { get { return m_notFoundAssetUuids.Count + m_previousErrorsCount; } }
+
+        /// <summary>Assets whose fetch or write threw.</summary>
+        protected internal int ErrorCount { get; private set; }
+
+        /// <summary>The asset service took too long, so the assets after that point are not in the archive.</summary>
+        protected internal bool TimedOut { get { return m_timeout; } }
+
         protected internal AssetsRequest(
             AssetsArchiver assetsArchiver, IDictionary<UUID, sbyte> uuids,
             int previousErrorsCount,
@@ -182,6 +194,7 @@ namespace OpenSim.Region.CoreModules.World.Archiver
 
                 catch (Exception e)
                 {
+                    ++ErrorCount;
                     m_log.ErrorFormat("[ARCHIVER]: Execute failed with {0}", e);
                 }
             }

@@ -30946,3 +30946,29 @@ empty-password check (owner OK needed).
   `llList2Rot` convert a text element where Second Life gives zero (left, scripts may rely on it). Open, not reproduced:
   a viewer with two event queue polls open could have an event answered to the old one.
 - Full suite: 7,283 passed, 2 skipped. With four parts at once, four timing tests failed that pass otherwise; run three.
+- Build 954 (a97e237d34) is live since 2026-12-30: Robust 11:41, then the seven running regions, 11:43 to 11:49. Every region
+  logged "Persisting changed objects" before it closed and started completely. Errors since the start are the known ones:
+  32 missing scripts on Region D; one missing script and one broken mesh on Region B. Not yet watched in use: the ported
+  fixes themselves.
+
+## 2026-12-30 — The OAR backup buttons show the result
+
+- Region Management and My Regions only said "queued", whatever happened next. They now show, per region, that a backup is
+  running, finished (time, file, size, assets), incomplete or failed. The page asks again every 3 seconds while one runs.
+- The region answers at `/OAR/Status/<handle>`, only with the `[WebConsole]` SharedSecret. Without that section the page shows
+  no result, as before. Grid admins see the folder and the error text; a region owner sees the file name only.
+- "Incomplete" is new: when the asset service took too long, or an asset could not be read, the archive was cut short and the
+  log still said "Finished writing out OAR". The console command still says so.
+- A second backup of a region is refused while one runs. My Regions said these backups go to the autobackup folder; they go to
+  `Backups` in the folder the region was started from.
+- Files: ArchiverModule, ArchiveWriteRequest, AssetsRequest, WebInterfaceServiceConnector; 15 tests in WebOarBackupStatusTests.
+  Checked in a browser on a private site and region: finished, and failed with a blocked folder. Not live yet.
+- Security: a region's port had an address, `/OAR/Load/<handle>`, that loaded an OAR for anyone, without a password, and so
+  replaced everything in the region. It was left from the web restore that was taken off the site. Removed; `load oar` on the
+  region console is the way. `/OAR/Save/<handle>` was open too and now needs the `[WebConsole]` SharedSecret, so the backup
+  buttons need that section in Robust and in the region. The `/IAR` addresses already ask for the account's password.
+- The site now asks a region for a backup at 127.0.0.1 and the region's port, like the web console does, so that the secret
+  does not leave the computer. Regions on another computer than Robust cannot be backed up from the site.
+- Checked with real requests on the private copies: a load is ignored with or without the secret, a save without it gets 403,
+  and the site's button still makes a backup. A region answers an unknown address with an empty 200, not 404.
+- Full suite: 7,298 passed, 2 skipped, in three parts.

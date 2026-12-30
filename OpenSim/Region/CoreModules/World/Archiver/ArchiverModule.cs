@@ -42,6 +42,7 @@ using OpenSim.Region.Framework.Interfaces;
 using OpenSim.Region.Framework.Scenes;
 
 using OpenMetaverse;
+using OpenMetaverse.StructuredData;
 
 namespace OpenSim.Region.CoreModules.World.Archiver
 {
@@ -72,9 +73,22 @@ namespace OpenSim.Region.CoreModules.World.Archiver
         }
 
 
+        // The last OAR backup started from the web UI, for its status. All under m_webSaveLock.
+        private readonly object m_webSaveLock = new object();
+        private OSDMap m_webSaveStatus = new OSDMap { ["state"] = "none" };
+
+        // [WebConsole] SharedSecret, which the web UI already uses to talk to a region. Empty: both requests are refused.
+        private string m_webSecret = string.Empty;
+
+        /// <summary>The folder for backups started from the web UI.</summary>
+        public string WebBackupsFolder { get; set; } = "Backups";
+
         public void Initialise(IConfigSource source)
         {
             //m_log.Debug("[ARCHIVER] Initialising");
+            IConfig webConsole = source?.Configs["WebConsole"];
+            if (webConsole != null && webConsole.GetBoolean("Enabled", false))
+                m_webSecret = webConsole.GetString("SharedSecret", string.Empty);
         }
 
         public void AddRegion(Scene scene)
@@ -95,14 +109,12 @@ namespace OpenSim.Region.CoreModules.World.Archiver
             MainServer.Instance.AddSimpleStreamHandler(new SimpleStreamHandler(
                 "/OAR/Save/" + scene.RegionInfo.RegionHandle.ToString(), HandleSaveOarHttpRequest));
 
-            // Counterpart for self-service restore (WebInterfaceServiceConnector's
-            // /web/myregions - region owners restoring their own uploaded OAR, not
-            // a grid-admin action). Robust already parsed the browser's multipart
-            // upload and re-posts the raw file bytes here as a plain body, so this
-            // handler doesn't need its own multipart parser - it just reads
-            // request.InputStream directly.
+            // How the backup started above is going. Both need the shared secret of the web console: a region's port is
+            // open to everyone, each backup takes disk space, and the status names files and folders of the server.
             MainServer.Instance.AddSimpleStreamHandler(new SimpleStreamHandler(
-                "/OAR/Load/" + scene.RegionInfo.RegionHandle.ToString(), HandleLoadOarHttpRequest));
+                "/OAR/Status/" + scene.RegionInfo.RegionHandle.ToString(), HandleOarStatusHttpRequest));
+
+            // There is no address to load an OAR: that replaces everything in the region. The region console does it.
         }
 
         public void RegionLoaded(Scene scene)
@@ -112,7 +124,7 @@ namespace OpenSim.Region.CoreModules.World.Archiver
         public void RemoveRegion(Scene scene)
         {
             MainServer.Instance?.RemoveSimpleStreamHandler("/OAR/Save/" + scene.RegionInfo.RegionHandle.ToString());
-            MainServer.Instance?.RemoveSimpleStreamHandler("/OAR/Load/" + scene.RegionInfo.RegionHandle.ToString());
+            MainServer.Instance?.RemoveSimpleStreamHandler("/OAR/Status/" + scene.RegionInfo.RegionHandle.ToString());
         }
 
         public void Close()
@@ -347,6 +359,14 @@ namespace OpenSim.Region.CoreModules.World.Archiver
             }
         }
 
+        private bool HasWebSecret(IOSHttpRequest request)
+        {
+            string given = request.Headers["x-console-secret"];
+            return m_webSecret.Length > 0 && !string.IsNullOrEmpty(given)
+                && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                        System.Text.Encoding.UTF8.GetBytes(given), System.Text.Encoding.UTF8.GetBytes(m_webSecret));
+        }
+
         // HTTP counterpart to HandleSaveOarConsoleCommand above - same action,
         // triggered by the native admin web UI instead of the console. Saves
         // timestamped snapshots into a dedicated Backups/ folder rather than
@@ -362,8 +382,41 @@ namespace OpenSim.Region.CoreModules.World.Archiver
                 return;
             }
 
-            string backupsDir = "Backups";
-            Directory.CreateDirectory(backupsDir);
+            if (!HasWebSecret(request))
+            {
+                response.StatusCode = (int)System.Net.HttpStatusCode.Forbidden;
+                return;
+            }
+
+            // One at a time: a second one would only slow both down, and the status is of one backup.
+            lock (m_webSaveLock)
+            {
+                if (m_webSaveStatus["state"].AsString() == "running")
+                {
+                    response.StatusCode = (int)System.Net.HttpStatusCode.Conflict;
+                    response.RawBuffer = System.Text.Encoding.UTF8.GetBytes("running");
+                    return;
+                }
+                m_webSaveStatus = new OSDMap
+                {
+                    ["state"] = "running",
+                    ["started"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString()
+                };
+            }
+
+            string backupsDir = WebBackupsFolder;
+            try
+            {
+                Directory.CreateDirectory(backupsDir);
+            }
+            catch (Exception e)
+            {
+                m_log.Error($"[ARCHIVER MODULE]: Could not make the folder {backupsDir} for the backup of {Scene.Name}: {e.Message}");
+                EndWebSave("failed", backupsDir, null, e.Message);
+                response.StatusCode = (int)System.Net.HttpStatusCode.OK;
+                response.RawBuffer = System.Text.Encoding.UTF8.GetBytes("failed");
+                return;
+            }
             string safeName = string.Join("_", Scene.RegionInfo.RegionName.Split(Path.GetInvalidFileNameChars()));
             string path = Path.Combine(backupsDir, safeName + "_" + DateTime.UtcNow.ToString("yyyyMMdd_HHmmss") + ".oar");
 
@@ -373,63 +426,85 @@ namespace OpenSim.Region.CoreModules.World.Archiver
             // backgrounded by OpenSim itself (see RemoteAdminPlugin's own
             // Monitor.Wait wrapper around the same call) - must not run inline
             // on this HTTP worker thread.
-            Util.FireAndForget(_ => ArchiveRegion(path, new Dictionary<string, object>()));
+            Util.FireAndForget(_ => SaveOarForWeb(path));
 
             response.StatusCode = (int)System.Net.HttpStatusCode.OK;
             response.RawBuffer = System.Text.Encoding.UTF8.GetBytes("queued:" + path);
         }
 
-        // Destructive: DearchiveRegion() with default options REPLACES all
-        // scene content in this region (per the underlying "load oar" console
-        // command's own default behavior - no --merge flag here, matching what
-        // WebInterfaceServiceConnector's confirmation checkbox already warned
-        // the user about before this request was ever sent). Reads the full
-        // upload into memory on THIS thread before backgrounding the actual
-        // dearchive - request.InputStream isn't guaranteed to outlive the HTTP
-        // request, so the background thread can't safely read from it directly.
-        public void HandleLoadOarHttpRequest(IOSHttpRequest request, IOSHttpResponse response)
+        private void SaveOarForWeb(string path)
         {
-            if (request.HttpMethod != "POST")
+            ArchiveWriteRequest save = null;
+            try
             {
-                response.StatusCode = (int)System.Net.HttpStatusCode.MethodNotAllowed;
-                return;
+                m_log.InfoFormat("[ARCHIVER]: Writing archive for region {0} to {1}", Scene.RegionInfo.RegionName, path);
+                save = new ArchiveWriteRequest(Scene, path, Guid.Empty);
+                save.ArchiveRegion(new Dictionary<string, object>());
+
+                // The file is only given its name once it is complete, so without it the save did not succeed even if
+                // nothing threw.
+                if (!File.Exists(path))
+                    EndWebSave("failed", path, save, "the file could not be written; the region's log has the reason");
+                else if (save.IncompleteReason.Length > 0)
+                    EndWebSave("incomplete", path, save, save.IncompleteReason);
+                else
+                    EndWebSave("finished", path, save, string.Empty);
+            }
+            catch (Exception e)
+            {
+                m_log.Error($"[ARCHIVER MODULE]: OAR backup of {Scene.Name} to {path} failed: {e.Message}", e);
+                EndWebSave("failed", path, save, e.Message);
+            }
+        }
+
+        private void EndWebSave(string state, string path, ArchiveWriteRequest save, string error)
+        {
+            long bytes = 0;
+            string fullPath = path;
+            try
+            {
+                fullPath = Path.GetFullPath(path);
+                FileInfo file = new FileInfo(fullPath);
+                if (file.Exists)
+                    bytes = file.Length;
+            }
+            catch (Exception e)
+            {
+                m_log.Warn($"[ARCHIVER MODULE]: Could not read the size of {path}: {e.Message}");
             }
 
-            byte[] oarBytes;
-            using (MemoryStream buffer = new MemoryStream())
+            lock (m_webSaveLock)
             {
-                request.InputStream.CopyTo(buffer);
-                oarBytes = buffer.ToArray();
-            }
-
-            if (oarBytes.Length == 0)
-            {
-                response.StatusCode = (int)System.Net.HttpStatusCode.BadRequest;
-                response.RawBuffer = System.Text.Encoding.UTF8.GetBytes("empty upload");
-                return;
-            }
-
-            m_log.InfoFormat("[ARCHIVER MODULE]: Queuing OAR restore for {0} ({1} bytes, requested via self-service web UI)",
-                    Scene.Name, oarBytes.Length);
-
-            Util.FireAndForget(_ =>
-            {
-                // .oar files are gzip-compressed tar (see ArchiveWriteRequest's
-                // own GZipStream on save) - DearchiveRegion(Stream) expects an
-                // already-decompressed tar stream (confirmed against how the
-                // unit tests feed it a raw TarArchiveWriter stream, and how the
-                // string-loadPath constructor wraps GZipStream itself), so the
-                // raw uploaded bytes must be unwrapped here.
-                using (MemoryStream compressed = new MemoryStream(oarBytes))
-                using (System.IO.Compression.GZipStream loadStream =
-                        new System.IO.Compression.GZipStream(compressed, System.IO.Compression.CompressionMode.Decompress))
+                // Milliseconds and sizes as text: OSD integers are 32 bits.
+                m_webSaveStatus = new OSDMap
                 {
-                    DearchiveRegion(loadStream);
-                }
-            });
+                    ["state"] = state,
+                    ["started"] = m_webSaveStatus["started"].AsString(),
+                    ["ended"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(),
+                    ["path"] = fullPath,
+                    ["bytes"] = bytes.ToString(),
+                    ["assets"] = save?.AssetsSaved ?? 0,
+                    ["missing"] = save?.AssetsMissing ?? 0,
+                    ["error"] = error
+                };
+            }
+        }
 
+        /// <summary>The state of the last backup started from the web UI since this region started, as JSON.</summary>
+        public void HandleOarStatusHttpRequest(IOSHttpRequest request, IOSHttpResponse response)
+        {
+            if (!HasWebSecret(request))
+            {
+                response.StatusCode = (int)System.Net.HttpStatusCode.Forbidden;
+                return;
+            }
+
+            string json;
+            lock (m_webSaveLock)
+                json = OSDParser.SerializeJsonString(m_webSaveStatus);
             response.StatusCode = (int)System.Net.HttpStatusCode.OK;
-            response.RawBuffer = System.Text.Encoding.UTF8.GetBytes("queued");
+            response.ContentType = "application/json";
+            response.RawBuffer = System.Text.Encoding.UTF8.GetBytes(json);
         }
 
         public void ArchiveRegion(string savePath, Dictionary<string, object> options)

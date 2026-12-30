@@ -1619,6 +1619,8 @@
     ;; instead of an unannounced disconnect. Without this section present
     ;; and enabled, WebConsoleModule refuses to start at all - those
     ;; buttons would silently fail to reach the region.
+    ;; The OAR backup buttons need it too: a region refuses a backup request
+    ;; without this secret.
     Enabled = true
     ;; Generate a real per-deployment secret, not this placeholder - it
     ;; must match [WebConsole] SharedSecret in Robust.HG.ini exactly,

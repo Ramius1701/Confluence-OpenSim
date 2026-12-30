@@ -84,6 +84,17 @@ namespace OpenSim.Region.CoreModules.World.Archiver
         /// </summary>
         public string FilterContent { get; set; }
 
+        /// <summary>Assets written to the archive. Set when the assets are done.</summary>
+        public int AssetsSaved { get; private set; }
+
+        /// <summary>References that were not found, were damaged or were never assets.</summary>
+        public int AssetsMissing { get; private set; }
+
+        /// <summary>
+        /// Why assets that exist may be left out of an archive that was written to its end; empty when none were.
+        /// </summary>
+        public string IncompleteReason { get; private set; } = string.Empty;
+
         protected Scene m_rootScene;
         protected Stream m_saveStream;
         protected TarArchiveWriter m_archiveWriter;
@@ -230,6 +241,12 @@ namespace OpenSim.Region.CoreModules.World.Archiver
                             m_rootScene.AssetService, m_rootScene.UserAccountService,
                             m_rootScene.RegionInfo.ScopeID, options, null);
                     ar.Execute();
+                    AssetsSaved = ar.SavedCount;
+                    AssetsMissing = ar.MissingCount;
+                    if (ar.TimedOut)
+                        IncompleteReason = "the asset service took too long to answer, so the remaining assets were left out";
+                    else if (ar.ErrorCount > 0)
+                        IncompleteReason = $"{ar.ErrorCount} assets could not be saved because of errors";
                     assetUuids = null;
                 }
                 else
