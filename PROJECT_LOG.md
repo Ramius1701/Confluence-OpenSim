@@ -30972,3 +30972,7 @@ empty-password check (owner OK needed).
 - Checked with real requests on the private copies: a load is ignored with or without the secret, a save without it gets 403,
   and the site's button still makes a backup. A region answers an unknown address with an empty 200, not 404.
 - Full suite: 7,298 passed, 2 skipped, in three parts.
+- Build 955 (3e7c185d08) is live since 2027-01-01: Robust 11:37, then the eight running regions, 11:45 to 11:51. All saved their
+  objects before closing and started completely, with only known errors. On each, the status address refuses a request without
+  the secret and the load address is gone. A backup of Region G from the live page
+  showed as finished.
