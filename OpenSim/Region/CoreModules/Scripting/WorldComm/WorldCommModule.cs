@@ -162,7 +162,7 @@ namespace OpenSim.Region.CoreModules.Scripting.WorldComm
                 return;
 
             m_scene.UnregisterModuleInterface<IWorldComm>(this);
-            m_scene.EventManager.OnChatBroadcast -= DeliverClientMessage;
+            m_scene.EventManager.OnChatFromClient -= DeliverClientMessage;
             m_scene.EventManager.OnChatBroadcast -= DeliverClientMessage;
         }
 
@@ -658,37 +658,41 @@ namespace OpenSim.Region.CoreModules.Scripting.WorldComm
                     if (li.ID.IsNotZero() && id.NotEqual(li.ID))
                         continue;
 
-                    if (li.Name.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_NAME) == OS_LISTEN_REGEX_NAME)
-                        {
-                            if (!Regex.IsMatch(name, li.Name))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!name.Equals(li.Name, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
-
-                    if (li.Message.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_MESSAGE) == OS_LISTEN_REGEX_MESSAGE)
-                        {
-                            if (!Regex.IsMatch(msg, li.Message))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!msg.Equals(li.Message, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
+                    if (!PassesFilters(li, name, msg))
+                        continue;
                     collection.Add(li);
                 }
             }
             return collection;
+        }
+
+        /// <summary>Whether a message passes the listener's name and message filters.</summary>
+        private bool PassesFilters(ListenerInfo li, string name, string msg)
+        {
+            try
+            {
+                if (li.Name.Length > 0 && !((li.RegexBitfield & OS_LISTEN_REGEX_NAME) != 0
+                        ? (li.NamePattern ??= new ScriptPattern(li.Name)).IsMatch(name)
+                        : name.Equals(li.Name, StringComparison.InvariantCulture)))
+                    return false;
+
+                return li.Message.Length == 0 || ((li.RegexBitfield & OS_LISTEN_REGEX_MESSAGE) != 0
+                        ? (li.MessagePattern ??= new ScriptPattern(li.Message)).IsMatch(msg)
+                        : msg.Equals(li.Message, StringComparison.InvariantCulture));
+            }
+            catch (Exception e) when (e is RegexMatchTimeoutException or ArgumentException)
+            {
+                // [Confluence] As Phlox does: the listener is switched off. All chat in the region waits here, and it would
+                // cost the same again with every line said on its channel.
+                li.Deactivate();
+                string text = $"osListenRegex: {e.Message}; the listener on channel {li.Channel} is switched off";
+                SceneObjectPart part = m_scene.GetSceneObjectPart(li.HostID);
+                m_log.Warn($"[WORLD COMM]: {text} (script {li.ItemID} in {part?.Name} {li.HostID})");
+                if (part is not null)
+                    m_scene.SimChat(Utils.StringToBytes(text), ChatTypeEnum.DebugChannel, DEBUG_CHANNEL,
+                        part.ParentGroup.RootPart.AbsolutePosition, part.Name, part.UUID, false);
+                return false;
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -710,33 +714,8 @@ namespace OpenSim.Region.CoreModules.Scripting.WorldComm
                     if (li.ID.IsNotZero() && id.NotEqual(li.ID))
                         continue;
 
-                    if (li.Name.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_NAME) != 0)
-                        {
-                            if (!Regex.IsMatch(name, li.Name))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!name.Equals(li.Name, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
-
-                    if (li.Message.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_MESSAGE) != 0)
-                        {
-                            if (!Regex.IsMatch(msg, li.Message))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!msg.Equals(li.Message, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
+                    if (!PassesFilters(li, name, msg))
+                        continue;
 
                     SceneObjectPart sPart = m_scene.GetSceneObjectPart(li.HostID);
                     if (sPart == null)
@@ -769,33 +748,8 @@ namespace OpenSim.Region.CoreModules.Scripting.WorldComm
                     if (li.ID.IsNotZero() && id.NotEqual(li.ID))
                         continue;
 
-                    if (li.Name.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_NAME) != 0)
-                        {
-                            if (!Regex.IsMatch(name, li.Name))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!name.Equals(li.Name, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
-
-                    if (li.Message.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_MESSAGE) != 0)
-                        {
-                            if (!Regex.IsMatch(msg, li.Message))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!msg.Equals(li.Message, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
+                    if (!PassesFilters(li, name, msg))
+                        continue;
                     m_scene.EventManager.TriggerScriptListen(li.ItemID, channel, name, id, msg);
                 }
             }
@@ -823,33 +777,8 @@ namespace OpenSim.Region.CoreModules.Scripting.WorldComm
                     if (li.ID.IsNotZero() && id.NotEqual(li.ID))
                         continue;
 
-                    if (li.Name.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_NAME) != 0)
-                        {
-                            if (!Regex.IsMatch(name, li.Name))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!name.Equals(li.Name, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
-
-                    if (li.Message.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_MESSAGE) != 0)
-                        {
-                            if (!Regex.IsMatch(msg, li.Message))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!msg.Equals(li.Message, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
+                    if (!PassesFilters(li, name, msg))
+                        continue;
                     m_scene.EventManager.TriggerScriptListen(li.ItemID, channel, name, id, msg);
                 }
             }
@@ -877,33 +806,8 @@ namespace OpenSim.Region.CoreModules.Scripting.WorldComm
                     if (li.ID.IsNotZero() && id.NotEqual(li.ID))
                         continue;
 
-                    if (li.Name.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_NAME) != 0)
-                        {
-                            if (!Regex.IsMatch(name, li.Name))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!name.Equals(li.Name, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
-
-                    if (li.Message.Length > 0)
-                    {
-                        if ((li.RegexBitfield & OS_LISTEN_REGEX_MESSAGE) != 0)
-                        {
-                            if (!Regex.IsMatch(msg, li.Message))
-                                continue;
-                        }
-                        else
-                        {
-                            if (!msg.Equals(li.Message, StringComparison.InvariantCulture))
-                                continue;
-                        }
-                    }
+                    if (!PassesFilters(li, name, msg))
+                        continue;
                     m_scene.EventManager.TriggerScriptListen(li.ItemID, channel, name, id, msg);
                 }
             }
@@ -997,6 +901,9 @@ namespace OpenSim.Region.CoreModules.Scripting.WorldComm
         /// </summary>
         public string Message { get; private set; }
         public int RegexBitfield { get; private set; }
+
+        // The filters as regular expressions, made when first needed
+        internal ScriptPattern NamePattern, MessagePattern;
 
         public ListenerInfo()
         {       

@@ -23,6 +23,13 @@ namespace Phlox.ScriptEngine
         public const string TimedOutMessage = "regex timed out";
 
         public static Regex Create(string pattern, RegexOptions options = RegexOptions.None)
-            => new Regex(pattern ?? string.Empty, options, MatchTimeout);
+        {
+            var regex = new Regex(pattern ?? string.Empty, options, MatchTimeout);
+            // [Confluence] Halcyon 10.1.1: .NET does not look at the clock while a counted group repeats without consuming
+            // anything, so the timeout does not hold such a pattern. It is answered as one that timed out.
+            if (OpenSim.Framework.ScriptPatternRules.RepeatsTooMuch(pattern ?? string.Empty))
+                throw new RegexMatchTimeoutException("the regular expression repeats too much");
+            return regex;
+        }
     }
 }

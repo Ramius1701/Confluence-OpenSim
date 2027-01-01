@@ -200,9 +200,8 @@ namespace OpenSim.Region.Framework.Scenes
         {
             if (item.Folder.IsNotZero() && InventoryService.AddItem(item))
             {
-                int userlevel = Permissions.IsGod(item.Owner) ? 1 : 0;
                 if (trigger)
-                    EventManager.TriggerOnNewInventoryItemUploadComplete(item, userlevel);
+                    TellOfNewItem(item);
 
                 return true;
             }
@@ -236,14 +235,20 @@ namespace OpenSim.Region.Framework.Scenes
 
             if (InventoryService.AddItem(item))
             {
-                int userlevel = Permissions.IsGod(item.Owner) ? 1 : 0;
                 if (trigger)
-                    EventManager.TriggerOnNewInventoryItemUploadComplete(item, userlevel);
+                    TellOfNewItem(item);
 
                 if (originalFolder.IsNotZero())
                 {
                     // Tell the viewer that the item didn't go there
-                    ChangePlacement(item, f);
+                    try
+                    {
+                        ChangePlacement(item, f);
+                    }
+                    catch (Exception e)
+                    {
+                        m_log.Warn($"[AGENT INVENTORY]: Could not tell {item.Owner} where item {item.ID} went: {e.Message}");
+                    }
                 }
 
                 return true;
@@ -253,6 +258,20 @@ namespace OpenSim.Region.Framework.Scenes
                 m_log.Warn($"[AGENT INVENTORY]: Agent {item.Owner} could not add item {item.Name} {item.ID}");
 
                 return false;
+            }
+        }
+
+        // [Confluence] OpenSim-Tranquillity #832: the item is stored. A failure here must not say that it is not, or a take would
+        // leave the object in the region as well.
+        private void TellOfNewItem(InventoryItemBase item)
+        {
+            try
+            {
+                EventManager.TriggerOnNewInventoryItemUploadComplete(item, Permissions.IsGod(item.Owner) ? 1 : 0);
+            }
+            catch (Exception e)
+            {
+                m_log.Warn($"[AGENT INVENTORY]: Telling of new item {item.ID} failed: {e.Message}");
             }
         }
 
@@ -2467,18 +2486,13 @@ namespace OpenSim.Region.Framework.Scenes
             {
                 // Invalid id
                 SceneObjectPart part = GetSceneObjectPart(localID);
-                if (part is null)
-                {
-                    //Client still thinks the object exists, kill it
-                    deleteIDs.Add(localID);
-                    continue;
-                }
-
-                SceneObjectGroup grp = part.ParentGroup;
+                SceneObjectGroup grp = part?.ParentGroup;
                 if (grp is null || grp.IsDeleted)
                 {
-                    //Client still thinks the object exists, kill it
-                    deleteIDs.Add(localID);
+                    //Client still thinks the object exists, kill it. Not one that waits to be taken: that can still fail.
+                    SceneObjectGroup waiting = m_sceneGraph.GetGroupByPrim(localID);
+                    if (waiting is null || waiting.IsDeletedForGood)
+                        deleteIDs.Add(localID);
                     continue;
                 }
 

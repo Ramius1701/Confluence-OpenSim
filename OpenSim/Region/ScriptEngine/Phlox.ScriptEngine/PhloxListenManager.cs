@@ -325,7 +325,7 @@ namespace Phlox.ScriptEngine
                 if ((saved.RegexBitfield & 1) != 0 && name.Length > 0) nameRegex = ScriptRegex.Create(name);
                 if ((saved.RegexBitfield & 2) != 0 && msg.Length > 0) msgRegex = ScriptRegex.Create(msg);
             }
-            catch (ArgumentException e)
+            catch (Exception e) when (e is ArgumentException or System.Text.RegularExpressions.RegexMatchTimeoutException)
             {
                 m_log.LogWarning("[PhloxListen]: saved listen handle {0} of item {1} has a pattern that is not a valid regex; not restored: {2}",
                     handle, itemID, e.Message);

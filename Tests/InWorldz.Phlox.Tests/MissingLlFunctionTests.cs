@@ -301,7 +301,7 @@ public class MissingLlFunctionTests
             var buyer = UUID.Random();
             Assert.Equal(PARCEL_SALE_OK, r.Api.llSetParcelForSale(1, L(PARCEL_SALE_PRICE, 250, PARCEL_SALE_AGENT, buyer.ToString(), PARCEL_SALE_OBJECTS, 1)));
             Assert.NotEqual(0u, land.LandData.Flags & (uint)ParcelFlags.ForSale);
-            Assert.NotEqual(0u, land.LandData.Flags & (uint)ParcelFlags.ForSaleObjects);
+            Assert.NotEqual(0u, land.LandData.Flags & (uint)ParcelFlags.SellParcelObjects);   // what a sale looks at
             Assert.Equal(250, land.LandData.SalePrice);
             Assert.Equal(buyer, land.LandData.AuthBuyerID);
         }
@@ -316,7 +316,7 @@ public class MissingLlFunctionTests
             r.Api.llSetParcelForSale(1, L(PARCEL_SALE_PRICE, 250, PARCEL_SALE_AGENT, UUID.Random().ToString(), PARCEL_SALE_OBJECTS, 1));
             Assert.NotEqual(0u, land.LandData.Flags & (uint)ParcelFlags.ForSale);
             Assert.Equal(PARCEL_SALE_OK, r.Api.llSetParcelForSale(0, L()));
-            Assert.Equal(0u, land.LandData.Flags & (uint)(ParcelFlags.ForSale | ParcelFlags.ForSaleObjects));
+            Assert.Equal(0u, land.LandData.Flags & (uint)(ParcelFlags.ForSale | ParcelFlags.ForSaleObjects | ParcelFlags.SellParcelObjects));
             Assert.Equal(0, land.LandData.SalePrice);
             Assert.Equal(UUID.Zero, land.LandData.AuthBuyerID);
         }

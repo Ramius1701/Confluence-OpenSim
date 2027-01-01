@@ -10132,7 +10132,7 @@ public void llRezObject(string inventory, Vector3 pos, Vector3 vel, Quaternion r
         private System.Text.RegularExpressions.Regex NotecardPattern(string function, string pattern)
         {
             try { return ScriptRegex.Create(pattern); }
-            catch (ArgumentException e)
+            catch (Exception e) when (e is ArgumentException or System.Text.RegularExpressions.RegexMatchTimeoutException)
             {
                 ShoutError(function + ": invalid regular expression: " + e.Message);
                 return null;
@@ -10248,13 +10248,16 @@ public void llRezObject(string inventory, Vector3 pos, Vector3 vel, Quaternion r
             {
                 if (price < 0 || (price == 0 && buyer == UUID.Zero)) return InvalidPrice;
                 data.Flags |= (uint)ParcelFlags.ForSale;
-                if (withObjects) data.Flags |= (uint)ParcelFlags.ForSaleObjects; else data.Flags &= ~(uint)ParcelFlags.ForSaleObjects;
+                // [Confluence] OpenSim-Tranquillity #821: SellParcelObjects is the flag a sale looks at (LandObject.UpdateLandSold)
+                // and the viewer sets. ForSaleObjects, which was set here, is read by nothing.
+                data.Flags &= ~(uint)(ParcelFlags.ForSaleObjects | ParcelFlags.SellParcelObjects);
+                if (withObjects) data.Flags |= (uint)ParcelFlags.SellParcelObjects;
                 data.SalePrice = price;
                 data.AuthBuyerID = buyer;
             }
             else
             {
-                data.Flags &= ~(uint)(ParcelFlags.ForSale | ParcelFlags.ForSaleObjects);
+                data.Flags &= ~(uint)(ParcelFlags.ForSale | ParcelFlags.ForSaleObjects | ParcelFlags.SellParcelObjects);
                 data.SalePrice = 0;
                 data.AuthBuyerID = UUID.Zero;
             }

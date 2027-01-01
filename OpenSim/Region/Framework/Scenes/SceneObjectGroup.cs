@@ -282,6 +282,41 @@ namespace OpenSim.Region.Framework.Scenes
 
         public bool TemporaryInstance = false;
 
+        // [Confluence] From OpenSim-Tranquillity #832: a take or return can fail, so the object is only marked while it waits.
+        private readonly object m_deliveryLock = new();
+        private bool m_isDeletePending;
+
+        /// <summary>Waiting to be saved to an inventory; it leaves the region only when that succeeds.</summary>
+        public bool IsDeletePending { get { lock (m_deliveryLock) return m_isDeletePending; } }
+
+        /// <summary>Deleted, and not just waiting to be saved to an inventory, which can still fail and leave it here.</summary>
+        public bool IsDeletedForGood { get { lock (m_deliveryLock) return IsDeleted && !m_isDeletePending; } }
+
+        /// <summary>Marks the object deleted while it waits. False if it is deleted or waiting already.</summary>
+        internal bool BeginDelivery()
+        {
+            lock (m_deliveryLock)
+            {
+                if (IsDeleted || m_isDeletePending)
+                    return false;
+                m_isDeletePending = true;
+                IsDeleted = true;
+                return true;
+            }
+        }
+
+        /// <summary>Ends the wait.</summary>
+        /// <param name="stays">The object stays in the region.</param>
+        internal void EndDelivery(bool stays)
+        {
+            lock (m_deliveryLock)
+            {
+                if (stays)
+                    IsDeleted = false;
+                m_isDeletePending = false;
+            }
+        }
+
         private bool m_groupContainsForeignPrims = false;
 
         /// <summary>
@@ -6094,6 +6129,7 @@ namespace OpenSim.Region.Framework.Scenes
         {
             SceneObjectGroup sog = Copy(false);
             sog.IsDeleted = false;
+            sog.m_isDeletePending = false;
             return sog;
         }
 

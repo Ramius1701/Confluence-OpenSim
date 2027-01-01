@@ -183,13 +183,14 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
         /// <param name="sceneObject"></param>
         /// <param name="doScriptStates">Control whether script states are also serialized.</para>
         /// <returns></returns>
-        public static string ToOriginalXmlFormat(SceneObjectGroup sceneObject, bool doScriptStates)
+        /// <param name="withForces">If false, the constant force and torque of llSetForce and llSetTorque are written as zero.</param>
+        public static string ToOriginalXmlFormat(SceneObjectGroup sceneObject, bool doScriptStates, bool withForces = true)
         {
             using (StringWriter sw = new())
             {
                 using (XmlTextWriter writer = new(sw))
                 {
-                    ToOriginalXmlFormat(sceneObject, writer, doScriptStates);
+                    ToOriginalXmlFormat(sceneObject, writer, doScriptStates, false, withForces);
                 }
 
                 return sw.ToString();
@@ -232,7 +233,7 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
         /// <param name="noRootElement">If false, don't write the enclosing SceneObjectGroup element</param>
         /// <returns></returns>
         public static void ToOriginalXmlFormat(
-            SceneObjectGroup sceneObject, XmlTextWriter writer, bool doScriptStates, bool noRootElement)
+            SceneObjectGroup sceneObject, XmlTextWriter writer, bool doScriptStates, bool noRootElement, bool withForces = true)
         {
             //m_log.DebugFormat("[SERIALIZER]: Starting serialization of {0}", sceneObject.Name);
             //int time = System.Environment.TickCount;
@@ -241,7 +242,7 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
                 writer.WriteStartElement(string.Empty, "SceneObjectGroup", string.Empty);
 
             writer.WriteStartElement(string.Empty, "RootPart", string.Empty);
-            ToXmlFormat(sceneObject.RootPart, writer);
+            ToXmlFormat(sceneObject.RootPart, writer, withForces);
             writer.WriteEndElement();
             writer.WriteStartElement(string.Empty, "OtherParts", string.Empty);
 
@@ -252,7 +253,7 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
                 if (part.UUID != sceneObject.RootPart.UUID)
                 {
                     writer.WriteStartElement(string.Empty, "Part", string.Empty);
-                    ToXmlFormat(part, writer);
+                    ToXmlFormat(part, writer, withForces);
                     writer.WriteEndElement();
                 }
             }
@@ -282,9 +283,14 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
             //m_log.DebugFormat("[SERIALIZER]: Finished serialization of SOG {0}, {1}ms", sceneObject.Name, System.Environment.TickCount - time);
         }
 
-        protected static void ToXmlFormat(SceneObjectPart part, XmlTextWriter writer)
+        private const string NoForcesOption = "no-forces";
+
+        protected static void ToXmlFormat(SceneObjectPart part, XmlTextWriter writer, bool withForces)
         {
-            SOPToXml2(writer, part, new Dictionary<string, object>());
+            Dictionary<string, object> options = new();
+            if (!withForces)
+                options[NoForcesOption] = true;
+            SOPToXml2(writer, part, options);
         }
 
         public static SceneObjectGroup FromXml2Format(string xmlData)
@@ -1729,8 +1735,9 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
 
             writer.WriteElementString("Buoyancy", sop.Buoyancy.ToString(Culture.FormatProvider));
 
-            WriteVector(writer, "Force", sop.Force);
-            WriteVector(writer, "Torque", sop.Torque);
+            bool withForces = !options.ContainsKey(NoForcesOption);
+            WriteVector(writer, "Force", withForces ? sop.Force : Vector3.Zero);
+            WriteVector(writer, "Torque", withForces ? sop.Torque : Vector3.Zero);
 
             writer.WriteElementString("VolumeDetectActive", sop.VolumeDetectActive.ToString().ToLower());
 

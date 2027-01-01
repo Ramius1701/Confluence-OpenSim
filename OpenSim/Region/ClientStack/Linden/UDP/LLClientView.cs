@@ -2439,7 +2439,7 @@ namespace OpenSim.Region.ClientStack.LindenUDP
                     OutPacket(kill, ThrottleOutPacketType.Task);
                     perpacket = localIDs.Count - i - 1;
                     if(perpacket == 0)
-                        break;
+                        return; // [Confluence] OpenSim-Tranquillity #912: break sent the last full packet twice
                     if(perpacket > 200)
                         perpacket = 200;
 
@@ -5078,8 +5078,9 @@ namespace OpenSim.Region.ClientStack.LindenUDP
                     {
                         // Don't send updates for objects that have been marked deleted.
                         // Instead send another kill object, because the first one may have gotten
-                        // into a race condition
-                        if (part == grp.RootPart && !m_killRecord.Contains(grp.LocalId))
+                        // into a race condition. Not while it waits to be taken: that can still fail, and if it
+                        // does not, the kill comes with the deletion.
+                        if (part == grp.RootPart && grp.IsDeletedForGood && !m_killRecord.Contains(grp.LocalId))
                         {
                             m_killRecord.Add(grp.LocalId);
                             maxUpdatesBytes -= 30;
@@ -12662,8 +12663,10 @@ namespace OpenSim.Region.ClientStack.LindenUDP
 
                     if (part is null)
                     {
-                        // It's a ghost! tell the client to delete it from view.
-                        c.SendKillObject([localId]);
+                        // It's a ghost! tell the client to delete it from view. Not one that waits to be taken.
+                        SceneObjectGroup waiting = tScene.SceneGraph.GetGroupByPrim(localId);
+                        if (waiting is null || waiting.IsDeletedForGood)
+                            c.SendKillObject([localId]);
                     }
                     else
                     {

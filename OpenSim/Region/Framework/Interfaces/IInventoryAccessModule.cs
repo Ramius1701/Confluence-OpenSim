@@ -56,7 +56,8 @@ namespace OpenSim.Region.Framework.Interfaces
         /// </param>
         /// <returns>
         /// A list of the items created.  If there was more than one object and objects are not being coaleseced in
-        /// inventory, then the order of items is in the same order as the input objects.
+        /// inventory, then the order of items is in the same order as the input objects.  A null entry means that
+        /// the item could not be saved.
         /// </returns>
         List<InventoryItemBase> CopyToInventory(
             DeRezAction action, UUID folderID, List<SceneObjectGroup> objectGroups, IClientAPI remoteClient, bool asAttachment);

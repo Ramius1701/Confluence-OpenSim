@@ -28,7 +28,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
-//using System.Reflection;
+using System.Linq;
+using System.Reflection;
 using System.Threading;
 using log4net;
 using OpenMetaverse;
@@ -52,16 +53,19 @@ namespace OpenSim.Region.Framework.Scenes
     /// </summary>
     public class AsyncSceneObjectGroupDeleter
     {
-        //private static readonly ILog m_log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
+        private static readonly ILog m_log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
         /// <value>
         /// Is the deleter currently enabled?
         /// </value>
         public bool Enabled;
         private Scene m_scene;
 
-        static private ConcurrentQueue<DeleteToInventoryHolder> m_inventoryDeletes = new ConcurrentQueue<DeleteToInventoryHolder>();
-        static private object m_threadLock = new object();
-        static private bool m_running;
+        // [Confluence] One queue for each region. They were static, so with several regions in one simulator an object could
+        // be handled by the deleter of another region than its own.
+        private readonly ConcurrentQueue<DeleteToInventoryHolder> m_inventoryDeletes = new();
+        private readonly object m_threadLock = new();
+        private readonly object m_drainLock = new();
+        private bool m_running;
 
         public AsyncSceneObjectGroupDeleter(Scene scene)
         {
@@ -75,84 +79,143 @@ namespace OpenSim.Region.Framework.Scenes
                 List<SceneObjectGroup> objectGroups, IClientAPI remoteClient,
                 bool permissionToDelete)
         {
-            DeleteToInventoryHolder dtis = new DeleteToInventoryHolder();
-            dtis.action = action;
-            dtis.folderID = folderID;
-            dtis.objectGroups = objectGroups;
-            dtis.remoteClient = remoteClient;
-            dtis.permissionToDelete = permissionToDelete;
-
-            m_inventoryDeletes.Enqueue(dtis);
-
+            // [Confluence] After OpenSim-Tranquillity #832. The object leaves the region only when it is safely in the
+            // inventory: until then it is marked, not removed. An object another request is taking is left to that one.
             if (permissionToDelete)
             {
-                foreach (SceneObjectGroup g in objectGroups)
-                    g.DeleteGroupFromScene(false);
+                objectGroups = objectGroups.FindAll(g => g.BeginDelivery());
+                if (objectGroups.Count == 0)
+                    return;
             }
 
-            if(Monitor.TryEnter(m_threadLock))
+            m_inventoryDeletes.Enqueue(new DeleteToInventoryHolder
             {
-                if(!m_running)
-                {
-                    if(Enabled)
-                    {
-                        m_running = true;
-                        Util.FireAndForget(x => InventoryDeQueueAndDelete());
-                    }
-                    else
-                    {
-                        m_running = true;
-                        InventoryDeQueueAndDelete();
-                    }
-                }
-                Monitor.Exit(m_threadLock);
+                action = action,
+                folderID = folderID,
+                objectGroups = objectGroups,
+                remoteClient = remoteClient,
+                permissionToDelete = permissionToDelete
+            });
+
+            lock (m_threadLock)
+            {
+                if (m_running)
+                    return;
+                m_running = true;
             }
+
+            if (Enabled)
+                Util.FireAndForget(x => InventoryDeQueueAndDelete());
+            else
+                InventoryDeQueueAndDelete();
         }
 
         /// <summary>
-        /// Move the next object in the queue to inventory.  Then delete it properly from the scene.
+        /// Move the objects in the queue to inventory.  Then delete them properly from the scene.
         /// </summary>
-        /// <returns></returns>
         public void InventoryDeQueueAndDelete()
         {
-            lock (m_threadLock)
+            lock (m_drainLock)
             {
-                IInventoryAccessModule invAccess = m_scene.RequestModuleInterface<IInventoryAccessModule>();
-                if (invAccess == null)
-                    return;
-
                 int count = 0;
-                while (m_inventoryDeletes.TryDequeue(out DeleteToInventoryHolder x))
+                while (true)
                 {
-                    //  m_log.DebugFormat(
-                    //  "[ASYNC DELETER]: Sending object to user's inventory, action {1}, count {2}, {0} item(s) remaining.",
-                    //  left, x.action, x.objectGroups.Count);
-                    try
+                    while (m_inventoryDeletes.TryDequeue(out DeleteToInventoryHolder x))
                     {
-                        invAccess.CopyToInventory(x.action, x.folderID, x.objectGroups, x.remoteClient, false);
-                        if (x.permissionToDelete)
-                        {
-                            foreach (SceneObjectGroup g in x.objectGroups)
-                                m_scene.DeleteSceneObject(g, true);
-                        }
+                        // One owner at a time, as the inventory module bundles them: what fails for one owner's objects
+                        // says nothing about another's.
+                        foreach (IGrouping<UUID, SceneObjectGroup> owned in x.objectGroups.GroupBy(g => g.OwnerID).ToList())
+                            Deliver(x, owned.ToList());
 
                         count += x.objectGroups.Count;
-                        if(count > 256)
+                        if (count > 256)
                         {
                             Thread.Sleep(50); // throttle
                             count = 0;
                         }
                     }
-                    catch
-                    // catch (Exception e)
+
+                    // Under the lock, so that a request that comes now either is seen here or starts a new run
+                    lock (m_threadLock)
                     {
-                        //m_log.ErrorFormat(
-                        //    "[ASYNC OBJECT DELETER]: Exception background sending object: {0}{1}", e.Message, e.StackTrace);
+                        if (m_inventoryDeletes.IsEmpty)
+                        {
+                            m_running = false;
+                            return;
+                        }
                     }
                 }
-                // m_log.Debug("[ASYNC DELETER]: No objects left in inventory send queue.");
-                m_running = false;
             }
+        }
+
+        private void Deliver(DeleteToInventoryHolder x, List<SceneObjectGroup> groups)
+        {
+            List<InventoryItemBase> items = null;
+            try
+            {
+                items = m_scene.RequestModuleInterface<IInventoryAccessModule>()?.CopyToInventory(
+                    x.action, x.folderID, groups, x.remoteClient, false);
+            }
+            catch (Exception e)
+            {
+                m_log.Error($"[ASYNC DELETER]: Could not copy {groups.Count} object(s) to inventory", e);
+            }
+
+            List<SceneObjectGroup> kept = new();
+            for (int i = 0; i < groups.Count; i++)
+            {
+                // One item for each object, or a single one that holds them all; null when it could not be saved
+                bool saved = items is not null && items.Count > 0 && (items.Count == groups.Count ? items[i] : items[0]) is not null;
+                SceneObjectGroup g = groups[i];
+                if (!saved && !(x.permissionToDelete && HasNoReceiver(x.action, g)))
+                {
+                    kept.Add(g);
+                    if (x.permissionToDelete)
+                    {
+                        g.EndDelivery(true);
+                        g.ScheduleGroupForUpdate(PrimUpdateFlags.FullUpdatewithAnimMatOvr); // what changed meanwhile was not sent
+                    }
+                    continue;
+                }
+
+                if (!x.permissionToDelete)
+                    continue;
+
+                try
+                {
+                    m_scene.DeleteSceneObject(g, false);
+                }
+                catch (Exception e)
+                {
+                    m_log.Error($"[ASYNC DELETER]: Could not remove {g.Name} {g.UUID} from the region after it was saved to inventory", e);
+                }
+                finally
+                {
+                    g.EndDelivery(false);
+                }
+            }
+
+            if (kept.Count == 0)
+                return;
+
+            string what = kept.Count == 1 ? kept[0].Name : kept.Count + " objects";
+            m_log.Warn($"[ASYNC DELETER]: {what} in {m_scene.Name} could not be saved to inventory ({x.action}); nothing was removed from the region");
+            try
+            {
+                x.remoteClient?.SendAlertMessage($"Could not save {what} to inventory. Nothing was removed from the region. Please try again later.");
+            }
+            catch (Exception e)
+            {
+                m_log.Warn($"[ASYNC DELETER]: Could not tell {x.remoteClient.Name}: {e.Message}");
+            }
+        }
+
+        /// <summary>An object of nobody has no inventory to go back to, and must still be removable.</summary>
+        private static bool HasNoReceiver(DeRezAction action, SceneObjectGroup g)
+        {
+            SceneObjectPart root = g.RootPart;
+            return action is DeRezAction.Return or DeRezAction.Delete
+                && (root.OwnerID.Equals(root.GroupID) ? root.LastOwnerID : root.OwnerID).IsZero();
         }
     }
 }

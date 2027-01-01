@@ -751,9 +751,43 @@ namespace OpenSim.Region.CoreModules.Avatar.Attachments
                 return false;
             }
 
-            group.DetachFromBackup();
+            // [Confluence] OpenSim-Tranquillity #832: its inventory item is made before the object is attached. When that fails
+            // the object stays where and as it is. The stored copy reads the attachment point and offset, so they come first.
+            uint previousPoint = group.AttachmentPoint;
+            Vector3 previousPos = group.RootPart.AttachedPos;
+            byte previousLastAttachPoint = group.RootPart.Shape.LastAttachPoint;
             group.AttachmentPoint = attachmentPt;
             group.RootPart.AttachedPos = attachPos;
+
+            if (addToInventory && sp.PresenceType != PresenceType.Npc && group.FromItemID.IsZero())
+            {
+                InventoryItemBase created = null;
+                try
+                {
+                    created = AddSceneObjectAsNewAttachmentInInv(sp, group);
+                }
+                catch (Exception e)
+                {
+                    m_log.Error($"[ATTACHMENTS MODULE]: Copying {group.Name} {group.UUID} to the inventory of {sp.Name} failed", e);
+                }
+
+                if (created is null)
+                {
+                    group.AttachmentPoint = previousPoint;
+                    group.RootPart.AttachedPos = previousPos;
+                    group.RootPart.Shape.LastAttachPoint = previousLastAttachPoint;
+                    if (previousPoint == 0)
+                        group.CheckParcelCrossing(); // forgotten while it counted as an attachment
+                    sp.ControllingClient?.SendAlertMessage($"Could not save {group.Name} to your inventory, so it was not attached. Please try again later.");
+                    return false;
+                }
+
+                // A worn object is not pushed, nor when it is dropped again
+                group.RootPart.SetForce(Vector3.Zero);
+                group.RootPart.SetAngularImpulse(Vector3.Zero, false);
+            }
+
+            group.DetachFromBackup();
 
             // If we're not appending, remove the rest as well
             lock (sp.AttachmentsSyncLock)
@@ -792,10 +826,9 @@ namespace OpenSim.Region.CoreModules.Avatar.Attachments
 
         private void UpdateUserInventoryWithAttachment(IScenePresence sp, SceneObjectGroup group, uint attachmentPt, bool append)
         {
-            // Add the new attachment to inventory if we don't already have it.
             UUID newAttachmentItemID = group.FromItemID;
             if (newAttachmentItemID.IsZero())
-                newAttachmentItemID = AddSceneObjectAsNewAttachmentInInv(sp, group).ID;
+                return;
 
             ShowAttachInUserInventory(sp, attachmentPt, newAttachmentItemID, group, append);
         }
@@ -1241,11 +1274,19 @@ namespace OpenSim.Region.CoreModules.Avatar.Attachments
                 m_log.Debug(
                     $"[ATTACHMENTS MODULE]: Called AddSceneObjectAsAttachment for object {grp.Name} {grp.LocalId} for {sp.Name}");
 
-            InventoryItemBase newItem = m_invAccessModule.CopyToInventory(
+            InventoryFolderBase objectsFolder = m_scene.InventoryService.GetFolderForType(sp.UUID, FolderType.Object);
+            if (objectsFolder is null)
+                return null;
+
+            List<InventoryItemBase> items = m_invAccessModule.CopyToInventory(
                     DeRezAction.TakeCopy,
-                    m_scene.InventoryService.GetFolderForType(sp.UUID, FolderType.Object).ID,
+                    objectsFolder.ID,
                     new List<SceneObjectGroup> { grp },
-                    sp.ControllingClient, true)[0];
+                    sp.ControllingClient, true);
+            if (items is null || items.Count == 0 || items[0] is null)
+                return null;
+
+            InventoryItemBase newItem = items[0];
 
             // sets itemID so client can show item as 'attached' in inventory
             grp.FromItemID = newItem.ID;

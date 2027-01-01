@@ -30976,3 +30976,39 @@ empty-password check (owner OK needed).
   objects before closing and started completely, with only known errors. On each, the status address refuses a request without
   the secret and the load address is gone. A backup of Region G from the live page
   showed as finished.
+
+## 2027-01-01 — Donor check
+
+- Nothing merged; the faults below are fixed in the next entry. Reviewed: opensim-master 9783a272d1 (8 commits), Tranquillity develop 3b65fc0e8a, release/v1.2
+  3e6624fdde and PRs up to #921, Gloebit 6fc8b590b9 (workflow files only), HomeworldZ ab702db6ad, Halcyon 54f0425f, Jolt 294d99a6.
+- Our opensim #112 (final save on shutdown) is merged; #79 #82 #85 #113 are open. Our Aurora login fix is merged as #7561.
+- Found by reading our code (since reproduced in tests):
+  - Taking an object ignores a failed asset save, so the item is made without content and the object is deleted (Tranquillity
+    #832/#833). opensim-master has the same line.
+  - A script asking for a URL while another script is removed can stop all of YEngine: two locks taken in opposite order
+    (Tranquillity #919, open). opensim-master has it too.
+  - `osRegexIsMatch`, `osMatchString`, `osReplaceString` and `osListenRegex` run a script's pattern without a time limit in
+    YEngine; one bad pattern can hold a script thread for minutes. Phlox has a limit of 250 ms for each match. Halcyon 10.1.1
+    fixed the same kind of fault and shows that a time limit alone does not stop every pattern.
+  - Small: Phlox `llSetParcelForSale` sets the wrong flag for objects (#821), a kill of exactly 200 objects is sent twice (#912),
+    the chat module keeps one handler after its region closes (opensim-master 8b4ca91a8e), Phlox service calls can wait for each
+    other (#907).
+
+## 2027-01-01 — Seven fixes from the donor check
+
+- Take, return, delete to trash and attach: the object stays when it cannot be saved (after Tranquillity #832), and the person is
+  told. Viewers see it go when it is saved, not before. An owner without an account here still loses it on return, so that land
+  can be cleaned up. Each region now has its own take queue. A copy no longer stops an object's llSetForce.
+- URL requests answer the script after letting go of the URL list (Tranquillity #919).
+- `ScriptPattern` (new, OpenSim.Framework): time, length and repeat limits for script regular expressions in YEngine; repeat rules
+  from Halcyon 10.1.1, also used by Phlox. A bad `osListenRegex` listener is switched off and its owner told.
+- Small: Phlox parcel sale with objects (#821), Phlox service threads (#907), a kill of exactly 200 objects (#912), chat handler.
+- Test suite: each scene test reset log4net for the whole process, so a test capturing the log at that moment lost its lines (wind
+  rate and Janus secret tests failed now and then). The reset is now done once, before any test.
+- New tests: FailedTakeTests, YEngineScriptPatternTests, YEngineUrlLockOrderTests, KillObjectPackingTests. With the old faults put
+  back, 22 cases fail; with the fixes all pass. New .cs file: run prebuild before building elsewhere.
+- Suite: 7337 passed, 2 skipped, over two runs: the third part was run again after one failure in
+  `AnAckWithNoEventFailsWithTimeoutAndLeavesNothingParked` (Janus request timeout). Not explained: it passed in that second run
+  and 12 of 12 times under load, and nothing here touches voice. If it fails again, run with `-v m` to see the message.
+- Seen, not changed: in `WorldCommModule.TryEnqueueMessage` with a distance, a listener whose prim is gone ends the loop
+  (`return`, not `continue`), so later listeners on that channel miss the line. opensim-master has it too.

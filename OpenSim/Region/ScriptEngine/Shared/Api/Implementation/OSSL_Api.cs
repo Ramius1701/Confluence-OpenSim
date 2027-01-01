@@ -3088,9 +3088,18 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
             }
 
             // Find matches beginning at start position
-            Regex matcher = new(pattern);
-            Match match = matcher.Match(src, start);
-            while (match.Success)
+            List<Match> matches;
+            try
+            {
+                matches = new ScriptPattern(pattern).Matches(src, start);
+            }
+            catch (RegexMatchTimeoutException e)
+            {
+                OSSLShoutError("osMatchString: " + e.Message);
+                return result;
+            }
+
+            foreach (Match match in matches)
             {
                 foreach (System.Text.RegularExpressions.Group g in match.Groups)
                 {
@@ -3100,8 +3109,6 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
                         result.Add(new LSL_Integer(g.Index));
                     }
                 }
-
-                match = match.NextMatch();
             }
 
             return result;
@@ -3127,8 +3134,15 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
             }
 
             // Find matches beginning at start position
-            Regex matcher = new(pattern);
-            return matcher.Replace(src,replace,count,start);
+            try
+            {
+                return new ScriptPattern(pattern).Replace(src, replace, count, start);
+            }
+            catch (RegexMatchTimeoutException e)
+            {
+                OSSLShoutError("osReplaceString: " + e.Message);
+                return src;
+            }
         }
 
         public string osLoadedCreationDate()
@@ -5812,7 +5826,7 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
             {
                 try
                 {
-                    Regex.IsMatch("", name);
+                    _ = new ScriptPattern(name);
                 }
                 catch
                 {
@@ -5826,7 +5840,7 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
             {
                 try
                 {
-                    Regex.IsMatch("", msg);
+                    _ = new ScriptPattern(msg);
                 }
                 catch
                 {
@@ -5845,7 +5859,12 @@ namespace OpenSim.Region.ScriptEngine.Shared.Api
 
             try
             {
-                return Regex.IsMatch(input, pattern) ? 1 : 0;
+                return new ScriptPattern(pattern).IsMatch(input) ? 1 : 0;
+            }
+            catch (RegexMatchTimeoutException e)
+            {
+                OSSLShoutError("osRegexIsMatch: " + e.Message);
+                return 0;
             }
             catch (Exception)
             {

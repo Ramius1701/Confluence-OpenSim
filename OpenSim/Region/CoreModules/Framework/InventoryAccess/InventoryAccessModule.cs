@@ -540,9 +540,6 @@ namespace OpenSim.Region.CoreModules.Framework.InventoryAccess
             {
                 objectGroup.RootPart.KeyframeMotion?.Suspend();
 
-                objectGroup.RootPart.SetForce(Vector3.Zero);
-                objectGroup.RootPart.SetAngularImpulse(Vector3.Zero, false);
-
                 //originalKeyframes[objectGroup.UUID] = objectGroup.RootPart.KeyframeMotion;
                 //objectGroup.RootPart.KeyframeMotion = null;
 
@@ -581,22 +578,30 @@ namespace OpenSim.Region.CoreModules.Framework.InventoryAccess
 
             string itemXml;
 
-            // If we're being called from a script, then trying to serialize that same script's state will not complete
-            // in any reasonable time period.  Therefore, we'll avoid it.  The worst that can happen is that if
-            // the client/server crashes rather than logging out normally, the attachment's scripts will resume
-            // without state on relog.  Arguably, this is what we want anyway.
-            if (objlist.Count > 1)
-                itemXml = CoalescedSceneObjectsSerializer.ToXml(coa, !asAttachment);
-            else
-                itemXml = SceneObjectSerializer.ToOriginalXmlFormat(objlist[0], !asAttachment);
-
-            // Restore the position of each group now that it has been stored to inventory.
-            foreach (SceneObjectGroup objectGroup in objlist)
+            try
             {
-                objectGroup.AbsolutePosition = originalPositions[objectGroup.UUID];
-                objectGroup.RootPart.RotationOffset = originalRotations[objectGroup.UUID];
-                //objectGroup.RootPart.KeyframeMotion = originalKeyframes[objectGroup.UUID];
-                objectGroup.RootPart.KeyframeMotion?.Resume();
+                // If we're being called from a script, then trying to serialize that same script's state will not complete
+                // in any reasonable time period.  Therefore, we'll avoid it.  The worst that can happen is that if
+                // the client/server crashes rather than logging out normally, the attachment's scripts will resume
+                // without state on relog.  Arguably, this is what we want anyway.
+                //
+                // [Confluence] OpenSim-Tranquillity #832: the stored copy carries no llSetForce or llSetTorque. The object
+                // keeps them, as it stays in the region when it is only copied or when the take fails.
+                if (objlist.Count > 1)
+                    itemXml = CoalescedSceneObjectsSerializer.ToXml(coa, !asAttachment, false);
+                else
+                    itemXml = SceneObjectSerializer.ToOriginalXmlFormat(objlist[0], !asAttachment, false);
+            }
+            finally
+            {
+                // Restore the position of each group, also when it could not be written.
+                foreach (SceneObjectGroup objectGroup in objlist)
+                {
+                    objectGroup.AbsolutePosition = originalPositions[objectGroup.UUID];
+                    objectGroup.RootPart.RotationOffset = originalRotations[objectGroup.UUID];
+                    //objectGroup.RootPart.KeyframeMotion = originalKeyframes[objectGroup.UUID];
+                    objectGroup.RootPart.KeyframeMotion?.Resume();
+                }
             }
 
             InventoryItemBase item = CreateItemForObject(action, remoteClient, objlist[0], folderID);
@@ -640,7 +645,15 @@ namespace OpenSim.Region.CoreModules.Framework.InventoryAccess
                 (sbyte)AssetType.Object,
                 Utils.StringToBytes(itemXml),
                 objlist[0].OwnerID.ToString());
-            m_Scene.AssetService.Store(asset);
+
+            // [Confluence] OpenSim-Tranquillity #832: without its asset the item would be empty, and the caller would delete
+            // the object. Null tells it that nothing was saved.
+            string storeResult = m_Scene.AssetService.Store(asset);
+            if (string.IsNullOrEmpty(storeResult) || storeResult.Equals(UUID.ZeroString))
+            {
+                m_log.Error($"[INVENTORY ACCESS MODULE]: Failed to store asset {asset.FullID} of object {name} {objlist[0].UUID}, not copied to inventory");
+                return null;
+            }
 
             item.Description = desc;
             item.Name = name;
@@ -661,16 +674,34 @@ namespace OpenSim.Region.CoreModules.Framework.InventoryAccess
                 else
                    AddPermissions(item, objlist[0], objlist, remoteClient);
 
-                m_Scene.AddInventoryItem(item);
+                if (!m_Scene.AddInventoryItem(item))
+                {
+                    // An owner without an account here has no inventory that could ever take it. Their objects must still
+                    // be removable, so returning or deleting one goes on without the item.
+                    if ((action != DeRezAction.Return && action != DeRezAction.Delete)
+                        || m_Scene.UserAccountService?.GetUserAccount(m_Scene.RegionInfo.ScopeID, item.Owner) is not null)
+                        return null;
 
-                if (isowner)
-                {
-                    remoteClient.SendInventoryItemCreateUpdate(item, 0);
+                    m_log.Warn($"[INVENTORY ACCESS MODULE]: {name} {objlist[0].UUID} is removed without a copy: its owner {item.Owner} has no inventory here");
+                    return item;
                 }
-                else
+
+                // The item is stored: failing to tell of it is no reason to keep the object as well.
+                try
                 {
-                    ScenePresence notifyUser = m_Scene.GetScenePresence(item.Owner);
-                    notifyUser?.ControllingClient.SendInventoryItemCreateUpdate(item, 0);
+                    if (isowner)
+                    {
+                        remoteClient.SendInventoryItemCreateUpdate(item, 0);
+                    }
+                    else
+                    {
+                        ScenePresence notifyUser = m_Scene.GetScenePresence(item.Owner);
+                        notifyUser?.ControllingClient.SendInventoryItemCreateUpdate(item, 0);
+                    }
+                }
+                catch (Exception e)
+                {
+                    m_log.Warn($"[INVENTORY ACCESS MODULE]: Could not tell {item.Owner} of new item {item.ID}: {e.Message}");
                 }
             }
 

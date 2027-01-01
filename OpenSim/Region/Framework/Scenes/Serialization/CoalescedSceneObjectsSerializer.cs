@@ -68,7 +68,8 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
         /// If true then serialize script states.  This will halt any running scripts
         /// </param>
         /// <returns></returns>
-        public static string ToXml(CoalescedSceneObjects coa, bool doScriptStates)
+        /// <param name="withForces">If false, the constant force and torque of llSetForce and llSetTorque are written as zero.</param>
+        public static string ToXml(CoalescedSceneObjects coa, bool doScriptStates, bool withForces = true)
         {
             using (StringWriter sw = new StringWriter())
             {
@@ -105,7 +106,7 @@ namespace OpenSim.Region.Framework.Scenes.Serialization
                         writer.WriteAttributeString("offsety", offsets[i].Y.ToString(Culture.FormatProvider));
                         writer.WriteAttributeString("offsetz", offsets[i].Z.ToString(Culture.FormatProvider));
 
-                        SceneObjectSerializer.ToOriginalXmlFormat(obj, writer, doScriptStates);
+                        SceneObjectSerializer.ToOriginalXmlFormat(obj, writer, doScriptStates, false, withForces);
 
                         writer.WriteEndElement(); // SceneObjectGroup
                     }
