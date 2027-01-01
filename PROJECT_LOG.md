@@ -31012,3 +31012,5 @@ empty-password check (owner OK needed).
   and 12 of 12 times under load, and nothing here touches voice. If it fails again, run with `-v m` to see the message.
 - Seen, not changed: in `WorldCommModule.TryEnqueueMessage` with a distance, a listener whose prim is gone ends the loop
   (`return`, not `continue`), so later listeners on that channel miss the line. opensim-master has it too.
+- Build 958 live 2027-01-01: Robust and all eight running regions restarted on it. No new kind of error in the logs and no failed
+  save since; only missing scripts and damaged meshes.
